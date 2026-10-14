@@ -67,7 +67,7 @@ const addressSchema = new mongoose.Schema(
     city: { type: String, required: true },
     state: { type: String, default: '' },
     postalCode: { type: String, required: true },
-    country: { type: String, default: 'India' },
+    country: { type: String, default: 'United States' },
   },
   { _id: false }
 );

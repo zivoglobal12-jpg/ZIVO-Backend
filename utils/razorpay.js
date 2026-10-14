@@ -88,7 +88,22 @@ function createGatewayOrder({ amountUsd, receipt, notes }) {
   };
   return getClient()
     .orders.create(payload)
-    .then((order) => ({ order, currency, amountMinor, fxRate }));
+    .then((order) => ({ order, currency, amountMinor, fxRate }))
+    .catch((error) => {
+      // The account's per-transaction cap is a Razorpay setting, not a bug the
+      // buyer can retry past, so it gets its own code and a message they can act on.
+      const description = String(error?.error?.description || '');
+      if (/amount exceeds maximum/i.test(description)) {
+        const limited = new Error(
+          'This piece is above the current online payment limit. Please contact Kalivo to complete this purchase.'
+        );
+        limited.code = 'AMOUNT_ABOVE_LIMIT';
+        limited.amountMinor = amountMinor;
+        limited.currency = currency;
+        throw limited;
+      }
+      throw error;
+    });
 }
 
 function fetchGatewayPayment(paymentId) {

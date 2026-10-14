@@ -7,6 +7,7 @@ const BuyerNotification = require('../models/BuyerNotification');
 const razorpay = require('../utils/razorpay');
 const { renderInvoiceHtml } = require('../utils/invoice');
 const { computeAmounts } = require('../utils/pricing');
+const { applyCoupon } = require('../utils/coupons');
 const {
   claimArtwork,
   releaseArtworks,
@@ -46,7 +47,7 @@ function addressFromDocument(address) {
     city: address.city,
     state: address.state || '',
     postalCode: address.postalCode,
-    country: address.country || 'India',
+    country: (!address.country || address.country === 'India') ? 'United States' : address.country,
   };
 }
 
@@ -165,11 +166,27 @@ exports.checkout = async (req, res) => {
 
     const listSubtotalUsd = claimed.reduce((sum, entry) => sum + Number(entry.artwork.price || 0), 0);
     const negotiatedSubtotalUsd = claimed.reduce((sum, entry) => sum + Number(entry.priceUsd || 0), 0);
+
+    // A coupon applies to cart purchases only; an accepted offer is already a
+    // bespoke price. It is re-validated here so the browser cannot name its own discount.
+    let couponDiscountUsd = 0;
+    let promoCode = '';
+    if (!offer && req.body.couponCode) {
+      const { coupon, discountUsd, error: couponError } = applyCoupon(req.body.couponCode, listSubtotalUsd);
+      if (couponError) {
+        await releaseArtworks(claimed.map((e) => e.artwork._id), buyer._id);
+        claimed.length = 0;
+        return res.status(400).json({ success: false, message: couponError });
+      }
+      couponDiscountUsd = discountUsd;
+      promoCode = coupon.code;
+    }
+
     const amounts = computeAmounts({
       // Priced on list figures so the invoice can show the negotiated saving as a
       // discount line; passing the already-discounted lines here would subtract it twice.
       lines: claimed.map((entry) => ({ priceUsd: entry.artwork.price })),
-      discountUsd: listSubtotalUsd - negotiatedSubtotalUsd,
+      discountUsd: listSubtotalUsd - negotiatedSubtotalUsd + couponDiscountUsd,
     });
 
     const orderNumber = await Order.nextOrderNumber();
@@ -190,6 +207,12 @@ exports.checkout = async (req, res) => {
           configurationError: true,
         });
       }
+      if (error.code === 'AMOUNT_ABOVE_LIMIT') {
+        console.error(
+          `[checkout] Razorpay rejected ${error.amountMinor} ${error.currency} minor units: above the account's transaction limit`
+        );
+        return res.status(400).json({ success: false, message: error.message, amountAboveLimit: true });
+      }
       throw error;
     }
 
@@ -208,6 +231,7 @@ exports.checkout = async (req, res) => {
         fxRate: gateway.fxRate,
       },
       shippingAddress: address,
+      promoCode,
       billingAddress: req.body.billingSameAsShipping === false && req.body.billingAddress
         ? addressFromDocument(req.body.billingAddress)
         : address,
@@ -442,6 +466,9 @@ exports.retryPayment = async (req, res) => {
     console.error('Error retrying payment:', error);
     if (error.code === 'PAYMENTS_NOT_CONFIGURED') {
       return res.status(503).json({ success: false, message: error.message, configurationError: true });
+    }
+    if (error.code === 'AMOUNT_ABOVE_LIMIT') {
+      return res.status(400).json({ success: false, message: error.message, amountAboveLimit: true });
     }
     res.status(500).json({ success: false, message: 'Could not restart payment' });
   }

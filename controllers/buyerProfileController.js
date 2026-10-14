@@ -22,7 +22,7 @@ function toAddressPayload(body) {
     if (body[field] !== undefined) address[field] = body[field];
   }
   if (address.label === undefined) address.label = 'Home';
-  if (address.country === undefined || !String(address.country).trim()) address.country = 'India';
+  if (address.country === undefined || !String(address.country).trim() || address.country === 'India') address.country = 'United States';
   return address;
 }
 

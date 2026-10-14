@@ -39,6 +39,7 @@ router.get('/cart', protectBuyer, cart.getCart);
 router.post('/cart', protectBuyer, cart.addToCart);
 router.delete('/cart', protectBuyer, cart.clearCart);
 router.delete('/cart/:artworkId', protectBuyer, cart.removeFromCart);
+router.get('/coupons', cart.listCoupons);
 
 // --- Orders and checkout ---
 router.post('/checkout', protectBuyer, orders.checkout);

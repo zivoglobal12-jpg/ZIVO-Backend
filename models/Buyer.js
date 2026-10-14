@@ -11,7 +11,7 @@ const buyerAddressSchema = new mongoose.Schema(
     city: { type: String, required: true },
     state: { type: String, default: '' },
     postalCode: { type: String, required: true },
-    country: { type: String, default: 'India' },
+    country: { type: String, default: 'United States' },
     isDefaultShipping: { type: Boolean, default: false },
     isDefaultBilling: { type: Boolean, default: false },
   },

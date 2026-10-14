@@ -15,7 +15,12 @@ exports.getWishlist = async (req, res) => {
       .populate('sellerId', 'name avatar city state');
 
     // Preserve the order the buyer saved them in; $in returns insertion order.
-    const byId = new Map(artworks.map((a) => [String(a._id), a]));
+    const byId = new Map(artworks.map((a) => {
+      const item = a.toObject();
+      item.isSaved = true;
+      item.isAvailable = item.status === 'active';
+      return [String(item._id), item];
+    }));
     const ordered = ids.map((id) => byId.get(String(id))).filter(Boolean);
 
     res.status(200).json({ success: true, data: ordered, count: ordered.length });

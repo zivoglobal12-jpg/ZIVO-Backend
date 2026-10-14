@@ -2,6 +2,7 @@ const Artwork = require('../models/Artwork');
 const Buyer = require('../models/Buyer');
 const { BUYER_PROJECTION } = require('../utils/buyerProjection');
 const { computeAmounts } = require('../utils/pricing');
+const { applyCoupon, listPublicCoupons } = require('../utils/coupons');
 const { sweepStaleCommerceState } = require('../utils/reservation');
 
 const CART_LIMIT = 24;
@@ -72,7 +73,11 @@ exports.getCart = async (req, res) => {
     }
 
     const priced = lines.filter((line) => line.available);
-    const amounts = computeAmounts({ lines: priced, pricingLocked: priced.length > 0 });
+    const plain = computeAmounts({ lines: priced, pricingLocked: priced.length > 0 });
+    const { coupon, discountUsd, error: couponError } = applyCoupon(req.query.coupon, plain.subtotalUsd);
+    const amounts = coupon
+      ? computeAmounts({ lines: priced, discountUsd, pricingLocked: priced.length > 0 })
+      : plain;
 
     res.status(200).json({
       success: true,
@@ -82,6 +87,8 @@ exports.getCart = async (req, res) => {
         availableCount: priced.length,
         amounts,
         checkoutReady: priced.length > 0,
+        coupon,
+        couponError,
       },
     });
   } catch (error) {
@@ -184,4 +191,12 @@ exports.clearCart = async (req, res) => {
     console.error('Error clearing cart:', error);
     res.status(500).json({ success: false, message: 'Failed to clear cart' });
   }
+};
+
+/**
+ * @route GET /api/buyer/coupons
+ * @access Public — the storefront's offer panel lists what a buyer can apply.
+ */
+exports.listCoupons = (req, res) => {
+  res.status(200).json({ success: true, data: listPublicCoupons() });
 };
