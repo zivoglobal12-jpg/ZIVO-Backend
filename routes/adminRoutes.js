@@ -1,11 +1,11 @@
 const express = require('express');
 const router = express.Router();
-const { 
-  getAllArtworks, updateArtworkStatus, assignReviewer, updateArtwork, deleteArtwork, 
+const {
+  getAllArtworks, updateArtworkStatus, assignReviewer, updateArtwork, deleteArtwork,
   updateReviewerStatus, deleteReviewer,
   getAllSellers, getSellerById, updateSeller, deleteSeller, getAssignmentsHistory
 } = require('../controllers/adminController');
-const { protect } = require('../middleware/authMiddleware'); // Admin auth
+const { protect } = require('../middleware/authMiddleware'); //  Admin auth
 
 // Artworks routes
 router.get('/artworks', protect, getAllArtworks);
