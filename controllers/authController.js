@@ -12,9 +12,13 @@ const generateToken = (id) => {
 // @access  Public
 const authAdmin = async (req, res) => {
   const { email, password } = req.body;
+  // 'buyer' is the Buyer Admin login page; anything else is the main panel login.
+  const portal = req.body.portal === 'buyer' ? 'buyer' : 'main';
 
   try {
-    const admin = await Admin.findOne({ email });
+    // Case-insensitive: older accounts were stored with whatever casing was typed.
+    const typed = String(email || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const admin = typed ? await Admin.findOne({ email: new RegExp(`^${typed}$`, 'i') }) : null;
 
     if (!admin) {
       return res.status(404).json({ success: false, message: 'Account not found. This email is not registered.' });
@@ -23,6 +27,22 @@ const authAdmin = async (req, res) => {
     if (!(await admin.matchPassword(password))) {
       return res.status(401).json({ success: false, message: 'Invalid password. Please check your password.' });
     }
+
+    if (admin.isActive === false) {
+      return res.status(403).json({ success: false, message: 'This account has been switched off. Ask the main admin.' });
+    }
+    // A buyer admin signs in through the Buyer login page only. The main admin
+    // may use either page; the buyer page simply opens their buyer workspace.
+    if (portal === 'main' && admin.role === 'buyer_admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'This is a Buyer Admin account. Use the Buyer login.',
+        useBuyerLogin: true,
+      });
+    }
+
+    admin.lastLoginAt = new Date();
+    await admin.save();
 
     res.json({
       success: true,

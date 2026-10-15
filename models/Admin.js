@@ -15,9 +15,20 @@ const adminSchema = new mongoose.Schema({
     type: String,
     required: true,
   },
+  // superadmin: the whole SELL panel. buyer_admin: a sub-admin limited to the
+  // buyer storefront (orders, returns, coupons, site pages); see authMiddleware.
   role: {
     type: String,
+    enum: ['superadmin', 'buyer_admin'],
     default: 'superadmin',
+  },
+  isActive: {
+    type: Boolean,
+    default: true,
+  },
+  lastLoginAt: {
+    type: Date,
+    default: null,
   },
   avatarUrl: {
     type: String,
@@ -26,10 +37,10 @@ const adminSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 // Hash password before saving
-adminSchema.pre('save', async function (next) {
-  if (!this.isModified('password')) {
-    next();
-  }
+adminSchema.pre('save', async function () {
+  // Mongoose 9 passes no `next` to pre hooks; returning early is what keeps a
+  // save of any other field from re-hashing the stored hash.
+  if (!this.isModified('password')) return;
   const salt = await bcrypt.genSalt(10);
   this.password = await bcrypt.hash(this.password, salt);
 });

@@ -1,29 +1,60 @@
 const jwt = require('jsonwebtoken');
 const Admin = require('../models/Admin');
 
+/**
+ * API areas a buyer_admin (the storefront sub-admin) may reach. Matched on whole
+ * path segments, so '/api/admin/buyer' does not also admit '/api/admin/buyers…'.
+ */
+const BUYER_ADMIN_AREAS = [
+  '/api/admin/buyer',
+  '/api/buyer-offers',
+  '/api/site/admin',
+  '/api/auth/profile',
+  '/api/auth/change-password',
+];
+
+function withinArea(path, area) {
+  return path === area || path.startsWith(`${area}/`);
+}
+
+function canReach(admin, originalUrl) {
+  if (admin.role !== 'buyer_admin') return true;
+  const path = String(originalUrl || '').split('?')[0];
+  return BUYER_ADMIN_AREAS.some((area) => withinArea(path, area));
+}
+
 const protect = async (req, res, next) => {
-  let token;
-
-  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-    try {
-      token = req.headers.authorization.split(' ')[1];
-
-      // Decode token
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-      // Find user and attach to request
-      req.admin = await Admin.findById(decoded.id).select('-password');
-
-      next();
-    } catch (error) {
-      console.error(error);
-      res.status(401).json({ success: false, message: 'Not authorized, token failed' });
-    }
+  const header = req.headers.authorization || '';
+  if (!header.startsWith('Bearer ')) {
+    return res.status(401).json({ success: false, message: 'Not authorized, no token' });
   }
 
-  if (!token) {
-    res.status(401).json({ success: false, message: 'Not authorized, no token' });
+  let admin;
+  try {
+    const decoded = jwt.verify(header.split(' ')[1], process.env.JWT_SECRET);
+    admin = await Admin.findById(decoded.id).select('-password');
+  } catch (error) {
+    return res.status(401).json({ success: false, message: 'Not authorized, token failed' });
   }
+
+  // A deleted or switched-off account must stop working even with a valid token.
+  if (!admin || admin.isActive === false) {
+    return res.status(401).json({ success: false, message: 'This admin account is no longer active' });
+  }
+  if (!canReach(admin, req.originalUrl)) {
+    return res.status(403).json({ success: false, message: 'Buyer admins can only manage the buyer storefront' });
+  }
+
+  req.admin = admin;
+  next();
+};
+
+/** For routes only the full admin may use, such as managing sub-admin accounts. */
+const requireSuperadmin = (req, res, next) => {
+  if (req.admin?.role === 'buyer_admin') {
+    return res.status(403).json({ success: false, message: 'Only the main admin can do this' });
+  }
+  next();
 };
 
 const protectSeller = async (req, res, next) => {
@@ -129,4 +160,4 @@ const optionalBuyer = async (req, res, next) => {
   return next();
 };
 
-module.exports = { protect, protectSeller, protectReviewer, protectBuyer, optionalBuyer };
+module.exports = { protect, requireSuperadmin, protectSeller, protectReviewer, protectBuyer, optionalBuyer };
