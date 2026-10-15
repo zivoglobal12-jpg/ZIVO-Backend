@@ -125,7 +125,7 @@ const seedMetadata = async () => {
 
 const { startCron } = require('./cron');
 
-if (process.env.NODE_ENV !== 'production') {
+if (!process.env.VERCEL) {
   app.listen(PORT, '0.0.0.0', async () => {
     console.log(`Kalivo backend server running on http://0.0.0.0:${PORT}`);
     await seedAdmin();

@@ -14,7 +14,10 @@ const ADDRESS_FIELDS = [
   'isDefaultBilling',
 ];
 
-const REQUIRED_ADDRESS_FIELDS = ['recipient', 'line1', 'city', 'postalCode'];
+// Phone is asked for here rather than at sign-up: the courier needs it for the
+// delivery, and an account that never orders never has to share one.
+const REQUIRED_ADDRESS_FIELDS = ['recipient', 'phone', 'line1', 'city', 'postalCode'];
+const PHONE_PATTERN = /^[0-9+\-\s()]{6,20}$/;
 
 function toAddressPayload(body) {
   const address = {};
@@ -30,7 +33,9 @@ function validateAddress(address) {
   const errors = REQUIRED_ADDRESS_FIELDS.filter(
     (field) => !String(address[field] ?? '').trim()
   );
-  return errors.length ? `${errors.join(', ')} are required` : null;
+  if (errors.length) return `${errors.join(', ')} are required`;
+  if (!PHONE_PATTERN.test(String(address.phone).trim())) return 'Please enter a valid phone number';
+  return null;
 }
 
 function publicProfile(buyer) {

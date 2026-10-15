@@ -52,7 +52,7 @@ function addressFromDocument(address) {
 }
 
 function validateInlineAddress(body) {
-  const required = ['recipient', 'line1', 'city', 'postalCode'];
+  const required = ['recipient', 'phone', 'line1', 'city', 'postalCode'];
   const missing = required.filter((field) => !String(body[field] ?? '').trim());
   if (missing.length) {
     return `Shipping address is incomplete: ${missing.join(', ')} required`;
@@ -60,7 +60,19 @@ function validateInlineAddress(body) {
   return null;
 }
 
+/** The courier needs a number for every delivery, so an order cannot be placed without one. */
+function requirePhone(resolved) {
+  if (resolved.address && !String(resolved.address.phone || '').trim()) {
+    return { error: 'Add a mobile number to this delivery address so the courier can reach you.', phoneRequired: true };
+  }
+  return resolved;
+}
+
 async function resolveAddress(buyer, body) {
+  return requirePhone(await resolveAddressRaw(buyer, body));
+}
+
+async function resolveAddressRaw(buyer, body) {
   if (body.addressId) {
     const address = buyer.addresses.id(body.addressId);
     if (!address) return { error: 'Saved address not found' };
@@ -100,8 +112,8 @@ exports.checkout = async (req, res) => {
       return res.status(403).json({ success: false, message: 'This account cannot place orders' });
     }
 
-    const { address, error: addressError } = await resolveAddress(buyer, req.body);
-    if (addressError) return res.status(400).json({ success: false, message: addressError });
+    const { address, error: addressError, phoneRequired } = await resolveAddress(buyer, req.body);
+    if (addressError) return res.status(400).json({ success: false, message: addressError, phoneRequired: Boolean(phoneRequired) });
 
     // An accepted offer buys a single piece at the negotiated price; otherwise the
     // order is built from the available lines of the cart.
@@ -291,7 +303,7 @@ exports.checkout = async (req, res) => {
           currency: gateway.currency,
           name: buyer.name,
           email: buyer.email,
-          contact: buyer.phone || '',
+          contact: address.phone || buyer.phone || '',
           orderNumber: order.orderNumber,
           expiresAt: until,
         },
@@ -457,7 +469,7 @@ exports.retryPayment = async (req, res) => {
         currency,
         name: buyer.name,
         email: buyer.email,
-        contact: buyer.phone || '',
+        contact: order.shippingAddress?.phone || buyer.phone || '',
         orderNumber: order.orderNumber,
         expiresAt: order.expiresAt,
       },
