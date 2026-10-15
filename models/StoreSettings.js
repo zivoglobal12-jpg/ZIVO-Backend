@@ -28,6 +28,8 @@ const storeSettingsSchema = new mongoose.Schema(
     announcements: { type: [announcementSchema], default: [] },
     /** Set once the starter coupons have been created, so deleting them all is permanent. */
     couponsSeeded: { type: Boolean, default: false },
+    /** Set once the starter offer-bar lines have been written, so clearing them sticks. */
+    announcementsSeeded: { type: Boolean, default: false },
     updatedBy: { type: String, default: '' },
   },
   { timestamps: true }

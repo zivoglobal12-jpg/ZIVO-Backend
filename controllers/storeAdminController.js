@@ -7,6 +7,7 @@ const ContactMessage = require('../models/ContactMessage');
 const StoreSettings = require('../models/StoreSettings');
 const { ensureSeeded, listPublicCoupons, normaliseCode, usageByCode } = require('../utils/coupons');
 const { getStoreSettings, invalidate } = require('../utils/storeSettings');
+const { readContent } = require('./storefrontContentController');
 
 /**
  * Storefront administration for the SELL panel: coupons, store settings and
@@ -389,7 +390,7 @@ exports.getDashboard = async (req, res) => {
  */
 exports.getStorefront = async (req, res) => {
   try {
-    const [settings, coupons] = await Promise.all([getStoreSettings(), listPublicCoupons()]);
+    const [settings, coupons, { content }] = await Promise.all([getStoreSettings(), listPublicCoupons(), readContent()]);
     res.json({
       success: true,
       data: {
@@ -397,6 +398,7 @@ exports.getStorefront = async (req, res) => {
           .filter((a) => a.isActive)
           .map((a) => ({ id: String(a._id), text: a.text, link: a.link })),
         coupons,
+        content,
       },
     });
   } catch (error) {

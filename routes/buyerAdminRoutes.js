@@ -4,6 +4,7 @@ const { protect } = require('../middleware/authMiddleware');
 const buyerAdmin = require('../controllers/buyerAdminController');
 const offers = require('../controllers/artworkOfferController');
 const store = require('../controllers/storeAdminController');
+const content = require('../controllers/storefrontContentController');
 
 // Everything below is admin-only. `protect` resolves req.admin, which the offer
 // and order handlers stamp onto the records they change.
@@ -17,6 +18,9 @@ router.put('/coupons/:id', store.updateCoupon);
 router.delete('/coupons/:id', store.deleteCoupon);
 router.get('/settings', store.getSettings);
 router.put('/settings', store.updateSettings);
+router.get('/content', content.getAdminContent);
+router.put('/content/:section', content.updateSection);
+router.post('/uploads', content.uploadImage);
 
 // Buyers
 router.get('/buyers', buyerAdmin.listBuyers);

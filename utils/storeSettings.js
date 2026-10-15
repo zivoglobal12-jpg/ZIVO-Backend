@@ -6,6 +6,11 @@ const StoreSettings = require('../models/StoreSettings');
  * the change up when their cache expires.
  */
 const CACHE_MS = 30 * 1000;
+
+const STARTER_ANNOUNCEMENTS = [
+  { text: 'Complimentary insured shipping on every artwork', link: '', isActive: true },
+  { text: 'Every piece is an original, reviewed by our curators', link: '', isActive: true },
+];
 let cached = null;
 let cachedAt = 0;
 
@@ -18,6 +23,19 @@ async function getStoreSettings() {
       { $setOnInsert: { key: 'store' } },
       { upsert: true, returnDocument: 'after' }
     )).toObject();
+  }
+  if (!doc.announcementsSeeded) {
+    // The bar's two standing lines, written once so the admin can edit or remove them.
+    doc = await StoreSettings.findOneAndUpdate(
+      { key: 'store' },
+      {
+        $set: {
+          announcementsSeeded: true,
+          ...(doc.announcements?.length ? {} : { announcements: STARTER_ANNOUNCEMENTS }),
+        },
+      },
+      { returnDocument: 'after' }
+    ).lean();
   }
   cached = doc;
   cachedAt = Date.now();

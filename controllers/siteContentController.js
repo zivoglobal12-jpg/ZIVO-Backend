@@ -2,6 +2,7 @@ const SitePage = require('../models/SitePage');
 const Article = require('../models/Article');
 const NewsletterSubscriber = require('../models/NewsletterSubscriber');
 const ContactMessage = require('../models/ContactMessage');
+const { storeImage } = require('../utils/cloudinary');
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -254,7 +255,6 @@ function articlePayload(body, req, { keepBody = true } = {}) {
     title: text(body.title, 200),
     excerpt: text(body.excerpt, 400),
     category: text(body.category, 60) || 'Journal',
-    coverImageUrl: text(body.coverImageUrl, 600),
     author: text(body.author, 120) || 'Kalivo Editorial',
     status: Article.STATUSES.includes(body.status) ? body.status : 'draft',
     updatedBy: adminEmail(req),
@@ -275,6 +275,8 @@ exports.createArticle = async (req, res) => {
     }
 
     const payload = articlePayload(req.body, req);
+    // A picked file arrives as a data URI and is stored on Cloudinary, never in Mongo.
+    payload.coverImageUrl = await storeImage(req.body.coverImageUrl, 'journal');
     const article = await Article.create({
       ...payload,
       slug,
@@ -283,6 +285,7 @@ exports.createArticle = async (req, res) => {
 
     res.status(201).json({ success: true, message: 'Article created', data: serializeArticle(article) });
   } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
     console.error('Error creating article:', error);
     res.status(500).json({ success: false, message: 'Failed to create the article' });
   }
@@ -297,6 +300,8 @@ exports.updateArticle = async (req, res) => {
     if (!title) return res.status(400).json({ success: false, message: 'title is required' });
 
     const payload = articlePayload(req.body, req);
+    // A picked file arrives as a data URI and is stored on Cloudinary, never in Mongo.
+    payload.coverImageUrl = await storeImage(req.body.coverImageUrl, 'journal');
     const slug = slugOf(req.body.slug) || slugOf(title);
     if (!slug) return res.status(400).json({ success: false, message: 'A url slug is required' });
 
@@ -312,6 +317,7 @@ exports.updateArticle = async (req, res) => {
 
     res.json({ success: true, message: 'Article saved', data: serializeArticle(article) });
   } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
     console.error('Error updating article:', error);
     res.status(500).json({ success: false, message: 'Failed to save the article' });
   }
