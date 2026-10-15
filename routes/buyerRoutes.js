@@ -10,6 +10,7 @@ const orders = require('../controllers/buyerOrderController');
 const payments = require('../controllers/buyerPaymentController');
 const offers = require('../controllers/artworkOfferController');
 const notifications = require('../controllers/buyerNotificationController');
+const store = require('../controllers/storeAdminController');
 
 // --- Catalog (public, personalised when signed in) ---
 router.get('/artworks', optionalBuyer, catalog.listArtworks);
@@ -40,6 +41,7 @@ router.post('/cart', protectBuyer, cart.addToCart);
 router.delete('/cart', protectBuyer, cart.clearCart);
 router.delete('/cart/:artworkId', protectBuyer, cart.removeFromCart);
 router.get('/coupons', cart.listCoupons);
+router.get('/storefront', store.getStorefront);
 
 // --- Orders and checkout ---
 router.post('/checkout', protectBuyer, orders.checkout);

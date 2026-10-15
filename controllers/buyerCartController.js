@@ -74,7 +74,9 @@ exports.getCart = async (req, res) => {
 
     const priced = lines.filter((line) => line.available);
     const plain = computeAmounts({ lines: priced, pricingLocked: priced.length > 0 });
-    const { coupon, discountUsd, error: couponError } = applyCoupon(req.query.coupon, plain.subtotalUsd);
+    const { coupon, discountUsd, error: couponError } = await applyCoupon(req.query.coupon, plain.subtotalUsd, {
+      buyerId: req.buyer._id,
+    });
     const amounts = coupon
       ? computeAmounts({ lines: priced, discountUsd, pricingLocked: priced.length > 0 })
       : plain;
@@ -197,6 +199,11 @@ exports.clearCart = async (req, res) => {
  * @route GET /api/buyer/coupons
  * @access Public — the storefront's offer panel lists what a buyer can apply.
  */
-exports.listCoupons = (req, res) => {
-  res.status(200).json({ success: true, data: listPublicCoupons() });
+exports.listCoupons = async (req, res) => {
+  try {
+    res.status(200).json({ success: true, data: await listPublicCoupons() });
+  } catch (error) {
+    console.error('Error listing coupons:', error);
+    res.status(500).json({ success: false, message: 'Failed to load offers' });
+  }
 };

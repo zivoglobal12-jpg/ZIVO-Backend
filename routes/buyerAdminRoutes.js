@@ -3,10 +3,20 @@ const router = express.Router();
 const { protect } = require('../middleware/authMiddleware');
 const buyerAdmin = require('../controllers/buyerAdminController');
 const offers = require('../controllers/artworkOfferController');
+const store = require('../controllers/storeAdminController');
 
 // Everything below is admin-only. `protect` resolves req.admin, which the offer
 // and order handlers stamp onto the records they change.
 router.use(protect);
+
+// Storefront: dashboard, coupons, settings
+router.get('/dashboard', store.getDashboard);
+router.get('/coupons', store.listCoupons);
+router.post('/coupons', store.createCoupon);
+router.put('/coupons/:id', store.updateCoupon);
+router.delete('/coupons/:id', store.deleteCoupon);
+router.get('/settings', store.getSettings);
+router.put('/settings', store.updateSettings);
 
 // Buyers
 router.get('/buyers', buyerAdmin.listBuyers);

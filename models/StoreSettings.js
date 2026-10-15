@@ -1,0 +1,36 @@
+const mongoose = require('mongoose');
+
+/**
+ * Storefront settings the admin can change without a redeploy. One document,
+ * keyed 'store'. Empty values fall back to the backend environment, so an
+ * install that never opens the settings screen behaves exactly as before.
+ */
+const announcementSchema = new mongoose.Schema(
+  {
+    text: { type: String, required: true, trim: true, maxlength: 160 },
+    link: { type: String, default: '', trim: true },
+    isActive: { type: Boolean, default: true },
+  },
+  { _id: true }
+);
+
+const storeSettingsSchema = new mongoose.Schema(
+  {
+    key: { type: String, default: 'store', unique: true },
+    /** USD → INR rate for Razorpay charges; null uses USD_TO_INR_RATE from the environment. */
+    usdToInrRate: { type: Number, default: null, min: 0 },
+    /**
+     * Largest single online payment the Razorpay account accepts, in rupees.
+     * Checkout refuses above it before calling Razorpay; 0 means no pre-check.
+     */
+    paymentLimitInr: { type: Number, default: 0, min: 0 },
+    /** Rotating lines in the storefront's top offer bar. */
+    announcements: { type: [announcementSchema], default: [] },
+    /** Set once the starter coupons have been created, so deleting them all is permanent. */
+    couponsSeeded: { type: Boolean, default: false },
+    updatedBy: { type: String, default: '' },
+  },
+  { timestamps: true }
+);
+
+module.exports = mongoose.model('StoreSettings', storeSettingsSchema);

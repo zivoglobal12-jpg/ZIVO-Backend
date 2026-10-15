@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const Razorpay = require('razorpay');
+const { getStoreSettings, getUsdToInrRate } = require('./storeSettings');
 
 const SUPPORTED_CURRENCIES = ['INR', 'USD'];
 
@@ -55,7 +56,7 @@ function getCheckoutCurrency() {
  * Returns `{ currency, amountMinor, fxRate }` where amountMinor is paise for
  * INR and cents for USD, which is what Razorpay's `amount` field expects.
  */
-function resolveCharge(amountUsd) {
+function resolveCharge(amountUsd, rateOverride) {
   const usd = Number(amountUsd);
   if (!Number.isFinite(usd) || usd <= 0) {
     throw configurationError('Checkout amount must be a positive USD figure');
@@ -66,11 +67,12 @@ function resolveCharge(amountUsd) {
     return { currency, amountMinor: Math.round(usd * 100), fxRate: 1 };
   }
 
-  const rawRate = process.env.USD_TO_INR_RATE;
-  const fxRate = Number(rawRate);
-  if (!rawRate || !Number.isFinite(fxRate) || fxRate <= 0) {
+  // The admin's rate (Store settings) wins; the environment is the fallback.
+  const fxRate = Number(rateOverride || process.env.USD_TO_INR_RATE);
+  if (!Number.isFinite(fxRate) || fxRate <= 0) {
     throw configurationError(
-      'Checkout cannot price an INR charge: set USD_TO_INR_RATE in the backend environment, ' +
+      'Checkout cannot price an INR charge: set the USD → INR rate in SELL admin → Store settings ' +
+        '(or USD_TO_INR_RATE in the backend environment), ' +
         'or set RAZORPAY_CURRENCY=USD if your Razorpay account settles cross-border in dollars'
     );
   }
@@ -78,8 +80,22 @@ function resolveCharge(amountUsd) {
   return { currency, amountMinor: Math.round(usd * fxRate * 100), fxRate };
 }
 
-function createGatewayOrder({ amountUsd, receipt, notes }) {
-  const { currency, amountMinor, fxRate } = resolveCharge(amountUsd);
+function limitError(amountMinor, currency) {
+  const limited = new Error(
+    'This piece is above the current online payment limit. Please contact Kalivo to complete this purchase.'
+  );
+  limited.code = 'AMOUNT_ABOVE_LIMIT';
+  limited.amountMinor = amountMinor;
+  limited.currency = currency;
+  return limited;
+}
+
+async function createGatewayOrder({ amountUsd, receipt, notes }) {
+  const settings = await getStoreSettings();
+  const { currency, amountMinor, fxRate } = resolveCharge(amountUsd, await getUsdToInrRate());
+  if (currency === 'INR' && settings.paymentLimitInr > 0 && amountMinor > settings.paymentLimitInr * 100) {
+    throw limitError(amountMinor, currency);
+  }
   const payload = {
     amount: amountMinor,
     currency,
@@ -93,15 +109,7 @@ function createGatewayOrder({ amountUsd, receipt, notes }) {
       // The account's per-transaction cap is a Razorpay setting, not a bug the
       // buyer can retry past, so it gets its own code and a message they can act on.
       const description = String(error?.error?.description || '');
-      if (/amount exceeds maximum/i.test(description)) {
-        const limited = new Error(
-          'This piece is above the current online payment limit. Please contact Kalivo to complete this purchase.'
-        );
-        limited.code = 'AMOUNT_ABOVE_LIMIT';
-        limited.amountMinor = amountMinor;
-        limited.currency = currency;
-        throw limited;
-      }
+      if (/amount exceeds maximum/i.test(description)) throw limitError(amountMinor, currency);
       throw error;
     });
 }

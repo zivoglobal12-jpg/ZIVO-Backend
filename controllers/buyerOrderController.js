@@ -184,7 +184,9 @@ exports.checkout = async (req, res) => {
     let couponDiscountUsd = 0;
     let promoCode = '';
     if (!offer && req.body.couponCode) {
-      const { coupon, discountUsd, error: couponError } = applyCoupon(req.body.couponCode, listSubtotalUsd);
+      const { coupon, discountUsd, error: couponError } = await applyCoupon(req.body.couponCode, listSubtotalUsd, {
+        buyerId: buyer._id,
+      });
       if (couponError) {
         await releaseArtworks(claimed.map((e) => e.artwork._id), buyer._id);
         claimed.length = 0;

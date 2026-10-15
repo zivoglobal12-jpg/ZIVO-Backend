@@ -188,9 +188,13 @@ exports.listOrders = async (req, res) => {
   try {
     const { limit, page, skip } = parsePaging(req.query, 20);
     const filter = {};
-    if (req.query.status && Order.ORDER_STATUSES.includes(req.query.status)) {
-      filter.status = req.query.status;
-    }
+    // One status, or a comma-separated set (the returns queue asks for several).
+    const statuses = String(req.query.status || '')
+      .split(',')
+      .map((value) => value.trim())
+      .filter((value) => Order.ORDER_STATUSES.includes(value));
+    if (statuses.length === 1) filter.status = statuses[0];
+    else if (statuses.length > 1) filter.status = { $in: statuses };
 
     // Buyer-scoped search resolves to ids first; a text match on the order itself
     // is handled by orderNumber, which is what an admin actually pastes.
@@ -408,8 +412,9 @@ exports.refundOrder = async (req, res) => {
     if (!order.payment.gatewayPaymentId) {
       return res.status(409).json({ success: false, message: 'No captured payment exists on this order' });
     }
-    if (['refunded', 'returned'].includes(order.status)) {
-      return res.status(409).json({ success: false, message: `This order is already ${order.status}` });
+    // A returned order is exactly the one that still owes the buyer their money.
+    if (order.status === 'refunded' || order.refund?.status === 'refunded') {
+      return res.status(409).json({ success: false, message: 'This order has already been refunded' });
     }
 
     const reason = String(req.body.reason || 'Refunded by Kalivo').slice(0, 300);
