@@ -1,4 +1,5 @@
 const Artwork = require('../models/Artwork');
+const { getRate, inrToUsd } = require('../utils/currency');
 const ArtworkOffer = require('../models/ArtworkOffer');
 const Buyer = require('../models/Buyer');
 const BuyerNotification = require('../models/BuyerNotification');
@@ -67,6 +68,7 @@ exports.createOffer = async (req, res) => {
     }
 
     const artwork = await Artwork.findById(artworkId).select('title artistName price status imageUrl');
+    const askingUsd = artwork ? inrToUsd(artwork.price, await getRate()) : 0;
     if (!artwork) {
       return res.status(404).json({ success: false, message: 'Artwork not found' });
     }
@@ -81,10 +83,10 @@ exports.createOffer = async (req, res) => {
               : 'This artwork is not open for offers yet',
       });
     }
-    if (amountUsd >= artwork.price) {
+    if (amountUsd >= askingUsd) {
       return res.status(400).json({
         success: false,
-        message: `An offer must be below the asking price of $${Number(artwork.price).toLocaleString('en-US')}. Add it to your cart to buy at that price.`,
+        message: `An offer must be below the asking price of $${askingUsd.toLocaleString('en-US')}. Add it to your cart to buy at that price.`,
       });
     }
 
@@ -104,7 +106,7 @@ exports.createOffer = async (req, res) => {
     const offer = await ArtworkOffer.create({
       artworkId: artwork._id,
       buyerId: req.buyer._id,
-      askingPriceUsd: artwork.price,
+      askingPriceUsd: askingUsd,
       amountUsd,
       message: String(message || '').trim(),
       status: 'pending',
@@ -342,7 +344,7 @@ exports.adminCounter = async (req, res) => {
     if (!Number.isFinite(counterAmountUsd) || counterAmountUsd <= 0) {
       return res.status(400).json({ success: false, message: 'counterAmountUsd must be a positive number' });
     }
-    if (counterAmountUsd > artwork.price) {
+    if (counterAmountUsd > inrToUsd(artwork.price, await getRate())) {
       return res.status(400).json({ success: false, message: 'A counter-offer cannot exceed the asking price' });
     }
     if (counterAmountUsd <= offer.amountUsd) {

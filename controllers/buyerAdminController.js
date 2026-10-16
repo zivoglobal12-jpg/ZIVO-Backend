@@ -1,4 +1,5 @@
 const Artwork = require('../models/Artwork');
+const { getRate, inrToUsd } = require('../utils/currency');
 const Buyer = require('../models/Buyer');
 const Order = require('../models/Order');
 const Payment = require('../models/Payment');
@@ -587,6 +588,7 @@ exports.listSoldArtworks = async (req, res) => {
         .limit(limit),
     ]);
 
+    const rate = await getRate();
     res.status(200).json({
       success: true,
       data: artworks.map((artwork) => ({
@@ -594,7 +596,8 @@ exports.listSoldArtworks = async (req, res) => {
         title: artwork.title,
         artistName: artwork.artistName,
         category: artwork.category,
-        price: artwork.price,
+        // The buyer section of the panel works in dollars, like the storefront.
+        price: inrToUsd(artwork.price, rate),
         status: artwork.status,
         imageUrl: artwork.imageUrl,
         holder: artwork.reservedForBuyerId

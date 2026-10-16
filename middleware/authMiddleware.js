@@ -160,4 +160,28 @@ const optionalBuyer = async (req, res, next) => {
   return next();
 };
 
-module.exports = { protect, requireSuperadmin, protectSeller, protectReviewer, protectBuyer, optionalBuyer };
+/**
+ * Courier tokens carry `kind: 'delivery'`, so a seller, buyer or admin token
+ * can never be used on the courier API even if the ids collided.
+ */
+const protectDelivery = async (req, res, next) => {
+  const header = req.headers.authorization || '';
+  if (!header.startsWith('Bearer ')) {
+    return res.status(401).json({ success: false, message: 'Not authorized, no token' });
+  }
+  try {
+    const decoded = jwt.verify(header.split(' ')[1], process.env.JWT_SECRET);
+    if (decoded.kind !== 'delivery') throw new Error('wrong token kind');
+    const DeliveryPerson = require('../models/DeliveryPerson');
+    const person = await DeliveryPerson.findById(decoded.id);
+    if (!person || !person.isActive) {
+      return res.status(401).json({ success: false, message: 'This delivery account is not active' });
+    }
+    req.deliveryPerson = person;
+    return next();
+  } catch (error) {
+    return res.status(401).json({ success: false, message: 'Not authorized, token failed' });
+  }
+};
+
+module.exports = { protect, requireSuperadmin, protectSeller, protectReviewer, protectBuyer, optionalBuyer, protectDelivery };

@@ -1,4 +1,5 @@
 const Artwork = require('../models/Artwork');
+const { getRate, inrToUsd, usdToInr } = require('../utils/currency');
 const ArtworkOffer = require('../models/ArtworkOffer');
 const Buyer = require('../models/Buyer');
 const Order = require('../models/Order');
@@ -20,7 +21,12 @@ function reservationExpiry() {
   return new Date(Date.now() + RESERVATION_WINDOW_MINUTES * 60 * 1000);
 }
 
-function snapshotItem(artwork, priceUsd) {
+/**
+ * `priceUsd` is what the buyer pays for this line; `priceInr` is what the
+ * seller earns from it — the listing price, or the agreed dollar price
+ * converted at checkout's rate when an offer set it.
+ */
+function snapshotItem(artwork, priceUsd, priceInr) {
   return {
     artworkId: artwork._id,
     sellerId: artwork.sellerId?._id || artwork.sellerId || null,
@@ -34,6 +40,7 @@ function snapshotItem(artwork, priceUsd) {
     certificateNumber: artwork.certificateNumber,
     imageUrl: artwork.imageUrl,
     priceUsd,
+    priceInr,
   };
 }
 
@@ -119,6 +126,7 @@ exports.checkout = async (req, res) => {
     // order is built from the available lines of the cart.
     let planned = [];
     let offer = null;
+    const rate = await getRate();
 
     if (req.body.offerId) {
       offer = await ArtworkOffer.findById(req.body.offerId);
@@ -140,7 +148,8 @@ exports.checkout = async (req, res) => {
 
       const artwork = await Artwork.findById(offer.artworkId).populate('sellerId', 'name');
       if (!artwork) return res.status(404).json({ success: false, message: 'Artwork not found' });
-      planned = [{ artwork, priceUsd: offer.acceptedPriceUsd || offer.amountUsd }];
+      const agreedUsd = offer.acceptedPriceUsd || offer.amountUsd;
+      planned = [{ artwork, priceUsd: agreedUsd, priceInr: usdToInr(agreedUsd, rate) }];
     } else {
       const cartArtworks = await Artwork.find({
         _id: { $in: buyer.cart.map((line) => line.artwork) },
@@ -150,7 +159,7 @@ exports.checkout = async (req, res) => {
       for (const line of buyer.cart) {
         const artwork = byId.get(String(line.artwork));
         if (artwork && artwork.status === 'active') {
-          planned.push({ artwork, priceUsd: artwork.price });
+          planned.push({ artwork, priceUsd: inrToUsd(artwork.price, rate), priceInr: artwork.price });
         }
       }
     }
@@ -176,7 +185,7 @@ exports.checkout = async (req, res) => {
       claimed.push(entry);
     }
 
-    const listSubtotalUsd = claimed.reduce((sum, entry) => sum + Number(entry.artwork.price || 0), 0);
+    const listSubtotalUsd = claimed.reduce((sum, entry) => sum + inrToUsd(entry.artwork.price, rate), 0);
     const negotiatedSubtotalUsd = claimed.reduce((sum, entry) => sum + Number(entry.priceUsd || 0), 0);
 
     // A coupon applies to cart purchases only; an accepted offer is already a
@@ -199,7 +208,7 @@ exports.checkout = async (req, res) => {
     const amounts = computeAmounts({
       // Priced on list figures so the invoice can show the negotiated saving as a
       // discount line; passing the already-discounted lines here would subtract it twice.
-      lines: claimed.map((entry) => ({ priceUsd: entry.artwork.price })),
+      lines: claimed.map((entry) => ({ priceUsd: inrToUsd(entry.artwork.price, rate) })),
       discountUsd: listSubtotalUsd - negotiatedSubtotalUsd + couponDiscountUsd,
     });
 
@@ -233,7 +242,7 @@ exports.checkout = async (req, res) => {
     const order = await Order.create({
       orderNumber,
       buyerId: buyer._id,
-      items: claimed.map((entry) => snapshotItem(entry.artwork, entry.priceUsd)),
+      items: claimed.map((entry) => snapshotItem(entry.artwork, entry.priceUsd, entry.priceInr)),
       amounts: {
         subtotalUsd: amounts.subtotalUsd,
         shippingUsd: amounts.shippingUsd,

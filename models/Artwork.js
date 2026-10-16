@@ -55,6 +55,18 @@ const artworkSchema = new mongoose.Schema({
     default: null
   },
   reservedUntil: { type: Date, default: null },
+  // Kalivo buying the physical piece from the seller (pickup → inspection).
+  // Kept apart from `status`, which is about the storefront listing.
+  acquisition: {
+    status: {
+      type: String,
+      enum: ['none', 'pickup_scheduled', 'picked_up', 'awaiting_review', 'approved', 'rejected'],
+      default: 'none'
+    },
+    taskId: { type: mongoose.Schema.Types.ObjectId, ref: 'DeliveryTask', default: null },
+    reviewId: { type: mongoose.Schema.Types.ObjectId, ref: 'ProductPhysicalReview', default: null },
+    updatedAt: { type: Date, default: null }
+  },
   status: {
     type: String,
     enum: ['pending_review', 'under_review', 'active', 'reserved', 'sold', 'rejected', 'awaiting_seller_response', 'counter_offer_under_review'],

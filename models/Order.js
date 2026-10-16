@@ -53,6 +53,8 @@ const orderItemSchema = new mongoose.Schema(
     certificateNumber: { type: String, default: '' },
     imageUrl: { type: String, default: '' },
     priceUsd: { type: Number, required: true },
+    /** Seller's earning for this line in rupees (the listing price, or an agreed price converted). */
+    priceInr: { type: Number, default: null },
   },
   { _id: false }
 );

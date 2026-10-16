@@ -1,5 +1,4 @@
 const Exhibition = require('../models/Exhibition');
-const Payout = require('../models/Payout');
 const Artwork = require('../models/Artwork');
 const Seller = require('../models/Seller');
 const { storeImage } = require('../utils/cloudinary');
@@ -173,73 +172,5 @@ exports.decideEntry = async (req, res) => {
   } catch (error) {
     console.error('Error deciding exhibition entry:', error);
     res.status(500).json({ success: false, message: 'Failed to update the entry' });
-  }
-};
-
-// ------------------------------------------------------------------ payouts ---
-
-const PAYOUT_FLOW = {
-  requested: ['processing', 'paid', 'rejected'],
-  processing: ['paid', 'rejected'],
-  paid: [],
-  rejected: [],
-};
-
-exports.listPayouts = async (req, res) => {
-  try {
-    const filter = {};
-    if (Payout.STATUSES.includes(req.query.status)) filter.status = req.query.status;
-    const rows = await Payout.find(filter).sort({ createdAt: -1 }).limit(300).populate('sellerId', 'name email phone').lean();
-    const totals = await Payout.aggregate([{ $group: { _id: '$status', amount: { $sum: '$amount' }, n: { $sum: 1 } } }]);
-    res.json({
-      success: true,
-      data: rows.map((p) => ({
-        id: String(p._id),
-        reference: p.reference,
-        amount: p.amount,
-        status: p.status,
-        bank: p.bank,
-        sellerNote: p.sellerNote,
-        adminNote: p.adminNote,
-        transferReference: p.transferReference,
-        handledBy: p.handledBy,
-        paidAt: p.paidAt,
-        createdAt: p.createdAt,
-        nextStatuses: PAYOUT_FLOW[p.status] || [],
-        seller: p.sellerId ? { id: String(p.sellerId._id), name: p.sellerId.name, email: p.sellerId.email, phone: p.sellerId.phone } : null,
-      })),
-      totals: Object.fromEntries(totals.map((t) => [t._id, { amount: t.amount, count: t.n }])),
-    });
-  } catch (error) {
-    console.error('Error listing payouts:', error);
-    res.status(500).json({ success: false, message: 'Failed to load payouts' });
-  }
-};
-
-/** PUT /payouts/:id  { status, transferReference?, note? } */
-exports.updatePayout = async (req, res) => {
-  try {
-    const payout = await Payout.findById(req.params.id);
-    if (!payout) return res.status(404).json({ success: false, message: 'Payout not found' });
-    const status = req.body.status;
-    if (!(PAYOUT_FLOW[payout.status] || []).includes(status)) {
-      return res.status(409).json({ success: false, message: `A ${payout.status} payout cannot move to ${status}` });
-    }
-    if (status === 'paid' && !String(req.body.transferReference || '').trim()) {
-      return res.status(400).json({ success: false, message: 'Enter the bank transfer / UTR reference' });
-    }
-    if (status === 'rejected' && !String(req.body.note || '').trim()) {
-      return res.status(400).json({ success: false, message: 'Tell the seller why the withdrawal was rejected' });
-    }
-    payout.status = status;
-    if (req.body.transferReference) payout.transferReference = String(req.body.transferReference).trim().slice(0, 80);
-    if (req.body.note !== undefined) payout.adminNote = String(req.body.note).slice(0, 300);
-    if (status === 'paid') payout.paidAt = new Date();
-    payout.handledBy = adminName(req);
-    await payout.save();
-    res.json({ success: true, message: `Payout ${status}` });
-  } catch (error) {
-    console.error('Error updating payout:', error);
-    res.status(500).json({ success: false, message: 'Failed to update the payout' });
   }
 };

@@ -1,4 +1,5 @@
 const Artwork = require('../models/Artwork');
+const { getRate, inrToUsd, usdToInr, toBuyerArtwork } = require('../utils/currency');
 const ArtworkView = require('../models/ArtworkView');
 const ArtworkOffer = require('../models/ArtworkOffer');
 const { sweepStaleCommerceState } = require('../utils/reservation');
@@ -15,7 +16,7 @@ function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function buildFilter(query) {
+function buildFilter(query, rate) {
   const filter = { status: { $in: VISIBLE_STATUSES } };
 
   const search = (query.search || query.q || '').trim();
@@ -51,10 +52,10 @@ function buildFilter(query) {
   const minPrice = Number(query.minPrice);
   const maxPrice = Number(query.maxPrice);
   if (Number.isFinite(minPrice) && query.minPrice !== undefined && query.minPrice !== '') {
-    filter.price = { ...filter.price, $gte: minPrice };
+    filter.price = { ...filter.price, $gte: usdToInr(minPrice, rate) };
   }
   if (Number.isFinite(maxPrice) && query.maxPrice !== undefined && query.maxPrice !== '') {
-    filter.price = { ...filter.price, $lte: maxPrice };
+    filter.price = { ...filter.price, $lte: usdToInr(maxPrice, rate) };
   }
 
   return filter;
@@ -76,7 +77,8 @@ function readPaging(query) {
 exports.listArtworks = async (req, res) => {
   try {
     await sweepStaleCommerceState();
-    const filter = buildFilter(req.query);
+    const rate = await getRate();
+    const filter = buildFilter(req.query, rate);
     const { limit, page, skip } = readPaging(req.query);
     const sort = SORTS[req.query.sort] || SORTS.recent;
 
@@ -94,7 +96,7 @@ exports.listArtworks = async (req, res) => {
     const cartIds = req.buyer ? req.buyer.cart.map((line) => line.artwork) : [];
 
     const items = docs.map((doc) => {
-      const item = doc.toObject();
+      const item = toBuyerArtwork(doc.toObject(), rate);
       item.isAvailable = item.status === 'active';
       item.isSaved = savedIds.some((id) => id.equals(doc._id));
       item.isInCart = cartIds.some((id) => id.equals(doc._id));
@@ -138,7 +140,7 @@ exports.getArtwork = async (req, res) => {
     // Feeds the seller's view analytics; never holds up the page.
     ArtworkView.record(artwork._id, artwork.sellerId?._id || artwork.sellerId).catch(() => {});
 
-    const payload = artwork.toObject();
+    const payload = toBuyerArtwork(artwork.toObject(), await getRate());
     payload.isAvailable = payload.status === 'active';
 
     // Whose hold is this: the buyer ids stay on the server, only the answer ships.
@@ -209,7 +211,11 @@ exports.listArtists = async (req, res) => {
       { $sort: { artworkCount: -1, artistName: 1 } },
     ]);
 
-    res.status(200).json({ success: true, data: artists });
+    const rate = await getRate();
+    res.status(200).json({
+      success: true,
+      data: artists.map((a) => ({ ...a, lowestPrice: inrToUsd(a.lowestPrice, rate) })),
+    });
   } catch (error) {
     console.error('Error fetching artists:', error);
     res.status(500).json({ success: false, message: 'Failed to load artists' });
@@ -236,6 +242,7 @@ exports.listFacets = async (req, res) => {
       Artwork.aggregate([{ $match: match }, { $group: { _id: null, min: { $min: '$price' }, max: { $max: '$price' } } }]),
     ]);
 
+    const rate = await getRate();
     const shape = (rows) => rows.filter((r) => r._id).map((r) => ({ value: r._id, count: r.count }));
     const shapeCategories = (rows) =>
       rows.filter((r) => r._id).map((r) => ({ value: r._id, count: r.count, imageUrl: r.imageUrl || '' }));
@@ -246,7 +253,9 @@ exports.listFacets = async (req, res) => {
         categories: shapeCategories(categories),
         mediums: shape(mediums),
         years: shape(years),
-        priceRange: priceRange[0] ? { min: priceRange[0].min, max: priceRange[0].max } : { min: 0, max: 0 },
+        priceRange: priceRange[0]
+          ? { min: inrToUsd(priceRange[0].min, rate), max: inrToUsd(priceRange[0].max, rate) }
+          : { min: 0, max: 0 },
       },
     });
   } catch (error) {

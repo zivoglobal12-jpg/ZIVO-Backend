@@ -1,4 +1,5 @@
 const Artwork = require('../models/Artwork');
+const { getRate, toBuyerArtwork } = require('../utils/currency');
 const Buyer = require('../models/Buyer');
 const { BUYER_PROJECTION, VISIBLE_STATUSES } = require('../utils/buyerProjection');
 
@@ -14,9 +15,10 @@ exports.getWishlist = async (req, res) => {
       .select(BUYER_PROJECTION)
       .populate('sellerId', 'name avatar city state');
 
+    const rate = await getRate();
     // Preserve the order the buyer saved them in; $in returns insertion order.
     const byId = new Map(artworks.map((a) => {
-      const item = a.toObject();
+      const item = toBuyerArtwork(a.toObject(), rate);
       item.isSaved = true;
       item.isAvailable = item.status === 'active';
       return [String(item._id), item];

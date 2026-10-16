@@ -12,7 +12,6 @@ router.delete('/exhibitions/:id', ops.deleteExhibition);
 router.get('/exhibitions/:id/entries', ops.listEntries);
 router.put('/exhibitions/:id/entries/:entryId', ops.decideEntry);
 
-router.get('/payouts', ops.listPayouts);
-router.put('/payouts/:id', ops.updatePayout);
+// Seller withdrawals moved to /api/admin/withdrawals (WithdrawalRequest).
 
 module.exports = router;

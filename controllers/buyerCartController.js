@@ -1,4 +1,5 @@
 const Artwork = require('../models/Artwork');
+const { getRate, inrToUsd } = require('../utils/currency');
 const Buyer = require('../models/Buyer');
 const { BUYER_PROJECTION } = require('../utils/buyerProjection');
 const { computeAmounts } = require('../utils/pricing');
@@ -31,6 +32,7 @@ exports.getCart = async (req, res) => {
     const byId = new Map(artworks.map((artwork) => [String(artwork._id), artwork]));
 
     const missingIds = referencedIds.filter((id) => !byId.has(String(id)));
+    const rate = await getRate();
     const lines = [];
 
     for (const line of buyer.cart) {
@@ -49,7 +51,7 @@ exports.getCart = async (req, res) => {
             : artwork.status === 'sold'
               ? 'This artwork has already been sold'
               : 'No longer on sale',
-        priceUsd: artwork.price,
+        priceUsd: inrToUsd(artwork.price, rate),
         title: artwork.title,
         artistName: artwork.artistName,
         category: artwork.category,

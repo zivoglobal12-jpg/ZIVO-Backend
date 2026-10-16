@@ -3,6 +3,7 @@ const router = express.Router();
 const { registerSeller, loginSeller, logoutSeller, updateSellerProfile, getSellerProfile, sendOtp, verifyOtp, getCaptcha } = require('../controllers/sellerAuthController');
 const { protectSeller } = require('../middleware/authMiddleware');
 const insights = require('../controllers/sellerInsightsController');
+const wallet = require('../controllers/sellerWalletController');
 
 router.get('/captcha', getCaptcha);
 router.post('/send-otp', sendOtp);
@@ -15,8 +16,16 @@ router.get('/profile', protectSeller, getSellerProfile);
 
 // Dashboard, wallet, analytics and exhibitions — all computed from live records.
 router.get('/dashboard', protectSeller, insights.getDashboard);
-router.get('/wallet', protectSeller, insights.getWallet);
-router.post('/wallet/withdraw', protectSeller, insights.requestWithdrawal);
+// Wallet: balances live in SellerWallet and move only through utils/walletService.
+router.get('/wallet', protectSeller, wallet.getWallet);
+router.get('/wallet/transactions', protectSeller, wallet.listTransactions);
+router.get('/wallet/withdrawal-rules', protectSeller, wallet.getWithdrawalRules);
+router.get('/wallet/withdrawals', protectSeller, wallet.listWithdrawals);
+router.post('/wallet/withdrawals', protectSeller, wallet.createWithdrawal);
+router.get('/wallet/withdrawals/:id', protectSeller, wallet.getWithdrawal);
+router.post('/wallet/withdrawals/:id/cancel', protectSeller, wallet.cancelWithdrawal);
+router.get('/notifications', protectSeller, wallet.listNotifications);
+router.post('/notifications/read', protectSeller, wallet.markNotificationsRead);
 router.get('/analytics', protectSeller, insights.getAnalytics);
 router.get('/kyc', protectSeller, insights.getKyc);
 router.get('/exhibitions', protectSeller, insights.listExhibitions);

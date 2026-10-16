@@ -1,13 +1,17 @@
 const mongoose = require('mongoose');
-const crypto = require('crypto');
+const { usdToInr } = require('../utils/currency');
+const { getUsdToInrRate } = require('../utils/storeSettings');
 const Seller = require('../models/Seller');
 const Artwork = require('../models/Artwork');
 const ArtworkOffer = require('../models/ArtworkOffer');
 const ArtworkView = require('../models/ArtworkView');
 const Buyer = require('../models/Buyer');
-const Payout = require('../models/Payout');
+const DeliveryTask = require('../models/DeliveryTask');
 const Exhibition = require('../models/Exhibition');
-const { sellerSales, sellerWallet, round } = require('../utils/sellerLedger');
+const { sellerEarnings } = require('../utils/sellerEarnings');
+const { getBalances } = require('../utils/walletService');
+const { getStoreSettings } = require('../utils/storeSettings');
+const { paiseToRupees } = require('../utils/money');
 const { kycSummary } = require('../utils/aadhaar');
 
 /**
@@ -16,7 +20,10 @@ const { kycSummary } = require('../utils/aadhaar');
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const MIN_WITHDRAWAL = 100;
+
+function round(value) {
+  return Math.round(value * 100) / 100;
+}
 
 function oid(id) {
   return new mongoose.Types.ObjectId(String(id));
@@ -116,14 +123,18 @@ exports.getDashboard = async (req, res) => {
     const rangeEnd = buckets[buckets.length - 1].end;
     const prevStart = new Date(rangeStart.getTime() - (rangeEnd - rangeStart));
 
-    const [wallet, artworkCounts, artworkIds, seller] = await Promise.all([
-      sellerWallet(sellerId),
+    const [earnings, balancesPaise, settings, livePickups, artworkCounts, artworkIds, seller] = await Promise.all([
+      sellerEarnings(sellerId),
+      getBalances(sellerId),
+      getStoreSettings(),
+      DeliveryTask.countDocuments({ sellerId, liveArtworkKey: { $type: 'string' }, status: { $ne: 'picked_up' } }),
       Artwork.aggregate([{ $match: { sellerId: oid(sellerId) } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
       sellerArtworkIds(sellerId),
       Seller.findById(sellerId).select('documents name'),
     ]);
     const counts = Object.fromEntries(artworkCounts.map((r) => [r._id, r.n]));
-    const lines = wallet.lines.filter((l) => l.state !== 'reversed');
+    const lines = earnings.filter((l) => l.state !== 'reversed');
+    const balances = { available: paiseToRupees(balancesPaise.available), locked: paiseToRupees(balancesPaise.locked) };
 
     const [viewMap, offersInRange, liveExhibitions] = await Promise.all([
       viewsBetween(sellerId, rangeStart, rangeEnd),
@@ -182,8 +193,8 @@ exports.getDashboard = async (req, res) => {
       3
     );
 
-    const toDispatch = new Set(wallet.lines.filter((l) => l.toDispatch).map((l) => l.orderId)).size;
-    const escrowOrders = new Set(wallet.lines.filter((l) => l.state === 'escrow').map((l) => l.orderId)).size;
+    const toDispatch = livePickups;
+    const escrowOrders = earnings.filter((l) => l.state === 'locked').length;
     const kyc = kycSummary(seller);
     const openExhibition = liveExhibitions.find((e) => new Date() <= new Date(e.submissionDeadline || e.startsAt));
 
@@ -192,13 +203,13 @@ exports.getDashboard = async (req, res) => {
     if (!kyc.canUpload) {
       cards.push({ id: 'kyc', tone: 'warning', title: 'Verify your Aadhaar', subtitle: kyc.message, action: 'Verify now', route: '/complete-profile?focus=kyc' });
     }
-    if (wallet.balances.available > 0) {
+    if (balances.available > 0) {
       cards.push({
         id: 'payout',
         tone: 'success',
         title: 'Ready to withdraw',
-        amount: wallet.balances.available,
-        subtitle: 'Cleared sales, past the return window',
+        amount: balances.available,
+        subtitle: 'Artworks approved at inspection',
         action: 'Withdraw',
         route: '/wallet/withdrawal',
       });
@@ -207,8 +218,8 @@ exports.getDashboard = async (req, res) => {
       cards.push({
         id: 'dispatch',
         tone: 'info',
-        title: `${toDispatch} order${toDispatch === 1 ? '' : 's'} awaiting dispatch`,
-        subtitle: 'Kalivo logistics will collect these from you',
+        title: `${toDispatch} pickup${toDispatch === 1 ? '' : 's'} scheduled`,
+        subtitle: 'Kalivo will collect these artworks from you',
         action: 'View wallet',
         route: '/(tabs)/wallet',
       });
@@ -232,7 +243,7 @@ exports.getDashboard = async (req, res) => {
       success: true,
       data: {
         range,
-        commissionPercent: wallet.commissionPercent,
+        commissionPercent: Number(settings.sellerCommissionPercent) || 0,
         stats: {
           monthSales,
           monthChangePct: pctChange(monthSales, lastMonthSales),
@@ -244,8 +255,10 @@ exports.getDashboard = async (req, res) => {
         finance: {
           gross: grossRange,
           grossChangePct: pctChange(grossRange, grossPrev),
-          available: wallet.balances.available,
-          escrow: wallet.balances.escrow,
+          available: balances.available,
+          // "escrow" kept for older app builds: it is the credit locked until inspection.
+          escrow: balances.locked,
+          locked: balances.locked,
           escrowOrders,
         },
         chart: { buckets: chart, peakIndex: chart[peak].amount > 0 ? peak : -1, max: Math.max(...chart.map((c) => c.amount), 0) },
@@ -259,128 +272,6 @@ exports.getDashboard = async (req, res) => {
   } catch (error) {
     console.error('Error building seller dashboard:', error);
     res.status(500).json({ success: false, message: 'Failed to load your dashboard' });
-  }
-};
-
-// ------------------------------------------------------------------- wallet ---
-
-function maskAccount(accountNo) {
-  const digits = String(accountNo || '');
-  return digits.length > 4 ? `•••• ${digits.slice(-4)}` : digits;
-}
-
-/** @route GET /api/seller-auth/wallet */
-exports.getWallet = async (req, res) => {
-  try {
-    const [wallet, seller] = await Promise.all([
-      sellerWallet(req.seller._id),
-      Seller.findById(req.seller._id).select('documents'),
-    ]);
-    const bank = seller?.documents?.bankDetails || {};
-
-    const saleTx = wallet.lines.map((l) => ({
-      id: `sale-${l.orderId}-${l.artworkId}`,
-      kind: 'sale',
-      title: l.title,
-      reference: l.orderNumber,
-      date: l.soldAt,
-      gross: l.gross,
-      fee: l.fee,
-      amount: l.net,
-      status: l.state, // escrow | on_hold | available | reversed
-      releasesAt: l.releasesAt,
-      imageUrl: l.imageUrl,
-    }));
-    const payoutTx = wallet.payouts.map((p) => ({
-      id: `payout-${p._id}`,
-      kind: 'withdrawal',
-      title: 'Withdrawal to bank',
-      reference: p.reference,
-      date: p.createdAt,
-      amount: p.amount,
-      status: p.status, // requested | processing | paid | rejected
-      note: p.adminNote,
-      transferReference: p.transferReference,
-      paidAt: p.paidAt,
-    }));
-
-    res.json({
-      success: true,
-      data: {
-        commissionPercent: wallet.commissionPercent,
-        minWithdrawal: MIN_WITHDRAWAL,
-        balances: wallet.balances,
-        bank: {
-          onFile: Boolean(bank.accountNo && bank.ifsc),
-          bankName: bank.bankName || '',
-          accountName: bank.accountName || '',
-          accountMasked: maskAccount(bank.accountNo),
-          ifsc: bank.ifsc || '',
-          status: bank.status || 'pending',
-        },
-        escrow: saleTx.filter((t) => t.status === 'escrow' || t.status === 'on_hold'),
-        transactions: [...saleTx, ...payoutTx].sort((a, b) => new Date(b.date) - new Date(a.date)),
-      },
-    });
-  } catch (error) {
-    console.error('Error loading seller wallet:', error);
-    res.status(500).json({ success: false, message: 'Failed to load your wallet' });
-  }
-};
-
-/** @route POST /api/seller-auth/wallet/withdraw  { amount, note? } */
-exports.requestWithdrawal = async (req, res) => {
-  try {
-    const amount = round(Number(req.body.amount));
-    if (!Number.isFinite(amount) || amount < MIN_WITHDRAWAL) {
-      return res.status(400).json({ success: false, message: `The minimum withdrawal is ${MIN_WITHDRAWAL}` });
-    }
-
-    const seller = await Seller.findById(req.seller._id).select('documents');
-    const bank = seller?.documents?.bankDetails || {};
-    if (!bank.accountNo || !bank.ifsc) {
-      return res.status(400).json({ success: false, code: 'BANK_REQUIRED', message: 'Add your bank account in your profile before withdrawing' });
-    }
-    if (!kycSummary(seller).aadhaarOnFile) {
-      return res.status(403).json({ success: false, code: 'KYC_REQUIRED', message: 'Verify your Aadhaar before withdrawing' });
-    }
-
-    const wallet = await sellerWallet(req.seller._id);
-    if (amount > wallet.balances.available) {
-      return res.status(400).json({
-        success: false,
-        message: `You can withdraw up to ${wallet.balances.available} right now`,
-        available: wallet.balances.available,
-      });
-    }
-
-    const payout = await Payout.create({
-      sellerId: req.seller._id,
-      reference: `PO-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
-      amount,
-      bank: { bankName: bank.bankName, accountName: bank.accountName, accountNo: bank.accountNo, ifsc: bank.ifsc },
-      sellerNote: String(req.body.note || '').slice(0, 300),
-    });
-
-    // Two requests racing past the balance check: undo this one if the total now overshoots.
-    const recheck = await sellerWallet(req.seller._id);
-    const committed = recheck.payouts
-      .filter((p) => Payout.COMMITTED_STATUSES.includes(p.status))
-      .reduce((n, p) => n + p.amount, 0);
-    const cleared = recheck.lines.filter((l) => l.state === 'available').reduce((n, l) => n + l.net, 0);
-    if (committed - cleared > 0.009) {
-      await payout.deleteOne();
-      return res.status(409).json({ success: false, message: 'Your balance changed while this was being requested. Please try again.' });
-    }
-
-    res.status(201).json({
-      success: true,
-      message: 'Withdrawal requested. Kalivo will transfer it to your bank account.',
-      data: { reference: payout.reference, amount: payout.amount, status: payout.status, createdAt: payout.createdAt, available: round(cleared - committed) },
-    });
-  } catch (error) {
-    console.error('Error requesting withdrawal:', error);
-    res.status(500).json({ success: false, message: 'Failed to request the withdrawal' });
   }
 };
 
@@ -404,9 +295,10 @@ exports.getAnalytics = async (req, res) => {
       viewsBetween(sellerId, prevStart, start),
       ArtworkOffer.find({ artworkId: { $in: ids } }).select('artworkId buyerId askingPriceUsd amountUsd acceptedPriceUsd status createdAt').lean(),
       Buyer.countDocuments({ savedArtworks: { $in: ids } }),
-      sellerSales(sellerId),
+      sellerEarnings(sellerId).then((rows) => ({ lines: rows })),
     ]);
 
+    const usdRate = await getUsdToInrRate();
     const views = buckets.map((b) => ({ label: b.label, views: sumViews(viewMap, b.start, b.end) }));
     const totalViews = views.reduce((n, v) => n + v.views, 0);
     const prevViews = sumViews(prevViewMap, prevStart, start);
@@ -472,7 +364,8 @@ exports.getAnalytics = async (req, res) => {
           listedValue: round(live.reduce((n, a) => n + (Number(a.price) || 0), 0)),
           liveArtworks: live.length,
           totalArtworks: artworks.length,
-          openOfferVolume: round(openOffers.reduce((n, o) => n + (o.amountUsd || 0), 0)),
+          // Buyers offer in dollars; the seller app works in rupees.
+          openOfferVolume: usdRate ? round(openOffers.reduce((n, o) => n + usdToInr(o.amountUsd || 0, usdRate), 0)) : null,
           openOffers: openOffers.length,
           offersPerArtwork: artworks.length ? Math.round((offers.length / artworks.length) * 10) / 10 : 0,
           acceptanceRate: decided.length ? Math.round((accepted.length / decided.length) * 1000) / 10 : null,
