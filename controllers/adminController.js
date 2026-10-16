@@ -58,7 +58,7 @@ exports.getAllArtworks = async (req, res) => {
 exports.updateArtworkStatus = async (req, res) => {
   try {
     const { status } = req.body;
-    
+
     // Validate status
     const validStatuses = ['pending_review', 'under_review', 'active', 'sold', 'rejected'];
     if (!validStatuses.includes(status)) {
@@ -91,7 +91,7 @@ exports.updateArtworkStatus = async (req, res) => {
 exports.assignReviewer = async (req, res) => {
   try {
     const { reviewerId } = req.body;
-    
+
     if (!reviewerId) {
       return res.status(400).json({ success: false, message: 'Reviewer ID is required' });
     }
@@ -147,7 +147,7 @@ exports.updateArtwork = async (req, res) => {
         }
       }
     });
-    
+
     if (req.body.expectedPrice !== undefined) artwork.price = req.body.expectedPrice;
     if (req.body.sellOffer !== undefined) artwork.estimatedValue = req.body.sellOffer;
 
@@ -170,19 +170,29 @@ exports.updateArtwork = async (req, res) => {
 exports.updateReviewerStatus = async (req, res) => {
   try {
     const { status } = req.body;
-    const reviewer = await Reviewer.findById(req.params.id);
-
-    if (reviewer) {
-      reviewer.status = status;
-      const updatedReviewer = await reviewer.save();
-      res.json(updatedReviewer);
-    } else {
-      res.status(404);
-      throw new Error('Reviewer not found');
+    if (!Reviewer.schema.path('status').enumValues.includes(status)) {
+      return res.status(400).json({ success: false, message: `Unknown reviewer status "${status}"` });
     }
+
+    // A single targeted update: no full-document save, and the response never
+    // carries the password hash back to the browser.
+    const updatedReviewer = await Reviewer.findByIdAndUpdate(
+      req.params.id,
+      { $set: { status } },
+      { returnDocument: 'after', runValidators: true }
+    ).select('-password');
+
+    if (!updatedReviewer) {
+      return res.status(404).json({ success: false, message: 'Reviewer not found' });
+    }
+    return res.status(200).json({
+      success: true,
+      message: `Reviewer status updated to ${status}`,
+      data: updatedReviewer,
+    });
   } catch (error) {
     console.error(error);
-    res.status(500).json({ message: 'Server Error', error: error.message });
+    return res.status(500).json({ success: false, message: 'Server Error', error: error.message });
   }
 };
 
@@ -195,14 +205,13 @@ exports.deleteReviewer = async (req, res) => {
 
     if (reviewer) {
       await reviewer.deleteOne();
-      res.json({ message: 'Reviewer removed' });
+      return res.status(200).json({ success: true, message: 'Reviewer removed' });
     } else {
-      res.status(404);
-      throw new Error('Reviewer not found');
+      return res.status(404).json({ success: false, message: 'Reviewer not found' });
     }
   } catch (error) {
     console.error(error);
-    res.status(500).json({ message: 'Server Error', error: error.message });
+    return res.status(500).json({ success: false, message: 'Server Error', error: error.message });
   }
 };
 

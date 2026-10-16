@@ -34,9 +34,11 @@ const reviewerSchema = mongoose.Schema(
       type: String,
       default: 'Appraisal & Valuation',
     },
+    // Was defaulted to 'New Delhi HQ', which labelled every applicant as being
+    // in Delhi. It is now "City, State" from the sign-up form, or empty.
     location: {
       type: String,
-      default: 'New Delhi HQ',
+      default: '',
     },
     city: {
       type: String,

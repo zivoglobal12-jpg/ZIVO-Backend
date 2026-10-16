@@ -145,6 +145,9 @@ const authReviewer = async (req, res) => {
 // @access  Public (Should be private in production)
 const registerReviewer = async (req, res) => {
   const { name, email, mobileNumber, password } = req.body;
+  const city = String(req.body.city || '').trim().slice(0, 80);
+  const state = String(req.body.state || '').trim().slice(0, 80);
+  const location = [city, state].filter(Boolean).join(', ');
 
   try {
     const reviewerExists = await Reviewer.findOne({ email });
@@ -154,6 +157,9 @@ const registerReviewer = async (req, res) => {
         reviewerExists.name = name;
         reviewerExists.email = email;
         if (mobileNumber) reviewerExists.mobileNumber = mobileNumber;
+        if (city) reviewerExists.city = city;
+        if (state) reviewerExists.state = state;
+        if (location) reviewerExists.location = location;
         reviewerExists.password = password;
         reviewerExists.status = 'pending';
         
@@ -184,7 +190,7 @@ const registerReviewer = async (req, res) => {
       return res.status(400).json({ success: false, message: errorMessage });
     }
 
-    const reviewerData = { name, email, password };
+    const reviewerData = { name, email, password, city, state, location };
     if (mobileNumber) reviewerData.mobileNumber = mobileNumber;
 
     const reviewer = await Reviewer.create(reviewerData);
