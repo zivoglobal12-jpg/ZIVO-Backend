@@ -1,4 +1,6 @@
 const Artwork = require('../models/Artwork');
+const Seller = require('../models/Seller');
+const { kycSummary } = require('../utils/aadhaar');
 const Reviewer = require('../models/Reviewer');
 const AppContent = require('../models/AppContent');
 const cloudinary = require('cloudinary').v2;
@@ -36,6 +38,13 @@ exports.uploadArtwork = async (req, res) => {
       location,
       locationType
     } = req.body;
+
+    // Identity first: no listing without a valid Aadhaar on the account.
+    const owner = await Seller.findById(req.seller._id).select('documents');
+    const kyc = kycSummary(owner);
+    if (!kyc.canUpload) {
+      return res.status(403).json({ success: false, code: 'KYC_REQUIRED', message: kyc.message });
+    }
 
     // Basic validation
     if (!title || !artistName || !price || !imageUrl) {

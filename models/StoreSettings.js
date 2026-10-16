@@ -24,6 +24,8 @@ const storeSettingsSchema = new mongoose.Schema(
      * Checkout refuses above it before calling Razorpay; 0 means no pre-check.
      */
     paymentLimitInr: { type: Number, default: 0, min: 0 },
+    /** Kalivo's cut of each sale, in percent; the seller's wallet shows the rest. */
+    sellerCommissionPercent: { type: Number, default: 0, min: 0, max: 60 },
     /** Rotating lines in the storefront's top offer bar. */
     announcements: { type: [announcementSchema], default: [] },
     /** Set once the starter coupons have been created, so deleting them all is permanent. */

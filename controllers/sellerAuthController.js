@@ -1,4 +1,5 @@
 const Seller = require('../models/Seller');
+const { isValidAadhaar, normaliseAadhaar } = require('../utils/aadhaar');
 const jwt = require('jsonwebtoken');
 const cloudinary = require('cloudinary').v2;
 const nodemailer = require('nodemailer');
@@ -207,7 +208,10 @@ exports.registerSeller = async (req, res) => {
     if (bankName || accountName || accountNo || ifscCode) {
       sellerData.documents = {
         bankDetails: { bankName: bankName || '', accountName: accountName || '', accountNo: accountNo || '', ifsc: ifscCode || '', status: 'pending' },
-        idProof: aadhaarNumber ? { aadhaarNumber, status: 'approved' } : { status: 'pending' }
+        // Only a well-formed Aadhaar is kept, and it waits for review like any other.
+        idProof: isValidAadhaar(aadhaarNumber)
+          ? { aadhaarNumber: normaliseAadhaar(aadhaarNumber), status: 'pending' }
+          : { status: 'pending' }
       };
     }
 
@@ -337,9 +341,20 @@ exports.updateSellerProfile = async (req, res) => {
         }
 
         if (req.body.aadhaarNumber) {
+          if (!isValidAadhaar(req.body.aadhaarNumber)) {
+            return res.status(400).json({
+              success: false,
+              code: 'AADHAAR_INVALID',
+              message: 'That Aadhaar number is not valid. Check all 12 digits and try again.',
+            });
+          }
+          const digits = normaliseAadhaar(req.body.aadhaarNumber);
+          const previous = seller.documents?.idProof || {};
           seller.documents.idProof = {
-            aadhaarNumber: req.body.aadhaarNumber,
-            status: seller.documents?.idProof?.status || 'pending'
+            ...previous,
+            aadhaarNumber: digits,
+            // A new number goes back for review; resubmitting the same one keeps its status.
+            status: previous.aadhaarNumber === digits ? previous.status || 'pending' : 'pending',
           };
         }
       }

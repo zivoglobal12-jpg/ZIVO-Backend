@@ -1,4 +1,5 @@
 const Artwork = require('../models/Artwork');
+const ArtworkView = require('../models/ArtworkView');
 const ArtworkOffer = require('../models/ArtworkOffer');
 const { sweepStaleCommerceState } = require('../utils/reservation');
 const { BUYER_PROJECTION, VISIBLE_STATUSES } = require('../utils/buyerProjection');
@@ -133,6 +134,9 @@ exports.getArtwork = async (req, res) => {
     if (!artwork) {
       return res.status(404).json({ success: false, message: 'Artwork not found' });
     }
+
+    // Feeds the seller's view analytics; never holds up the page.
+    ArtworkView.record(artwork._id, artwork.sellerId?._id || artwork.sellerId).catch(() => {});
 
     const payload = artwork.toObject();
     payload.isAvailable = payload.status === 'active';

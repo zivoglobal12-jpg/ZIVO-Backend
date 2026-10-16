@@ -194,6 +194,7 @@ function serializeSettings(doc) {
     usdToInrRate: doc.usdToInrRate || null,
     envUsdToInrRate: Number.isFinite(envRate) && envRate > 0 ? envRate : null,
     paymentLimitInr: doc.paymentLimitInr || 0,
+    sellerCommissionPercent: doc.sellerCommissionPercent || 0,
     currency: (process.env.RAZORPAY_CURRENCY || 'INR').toUpperCase(),
     paymentsConfigured: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
     liveKeys: String(process.env.RAZORPAY_KEY_ID || '').startsWith('rzp_live_'),
@@ -235,6 +236,13 @@ exports.updateSettings = async (req, res) => {
       const limit = Number(req.body.paymentLimitInr) || 0;
       if (limit < 0) return res.status(400).json({ success: false, message: 'The payment limit cannot be negative' });
       update.paymentLimitInr = limit;
+    }
+    if (req.body.sellerCommissionPercent !== undefined) {
+      const pct = Number(req.body.sellerCommissionPercent);
+      if (!Number.isFinite(pct) || pct < 0 || pct > 60) {
+        return res.status(400).json({ success: false, message: 'Commission must be between 0 and 60 percent' });
+      }
+      update.sellerCommissionPercent = pct;
     }
     if (req.body.announcements !== undefined) {
       if (!Array.isArray(req.body.announcements) || req.body.announcements.length > 10) {
