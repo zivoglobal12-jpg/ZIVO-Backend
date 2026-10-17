@@ -58,6 +58,8 @@ function kycSummary(seller) {
   return {
     aadhaarOnFile: onFile,
     aadhaarMasked: onFile ? maskAadhaar(idProof.aadhaarNumber) : '',
+    aadhaarVerified: onFile && idProof.verifiedVia === 'aadhaar_otp',
+    nameOnAadhaar: idProof.verifiedVia === 'aadhaar_otp' ? idProof.nameOnRecord || '' : '',
     idStatus: onFile ? idProof.status || 'pending' : 'missing',
     canUpload: onFile && !rejected,
     message: !onFile

@@ -201,7 +201,7 @@ exports.getDashboard = async (req, res) => {
     // Prompts shown in the swipeable cards, only when they apply.
     const cards = [];
     if (!kyc.canUpload) {
-      cards.push({ id: 'kyc', tone: 'warning', title: 'Verify your Aadhaar', subtitle: kyc.message, action: 'Verify now', route: '/complete-profile?focus=kyc' });
+      cards.push({ id: 'kyc', tone: 'warning', title: 'Verify your Aadhaar', subtitle: kyc.message, action: 'Verify now', route: '/kyc/aadhaar' });
     }
     if (balances.available > 0) {
       cards.push({

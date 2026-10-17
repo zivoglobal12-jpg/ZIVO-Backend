@@ -33,6 +33,10 @@ router.get('/notifications', protectSeller, wallet.listNotifications);
 router.post('/notifications/read', protectSeller, wallet.markNotificationsRead);
 router.get('/analytics', protectSeller, insights.getAnalytics);
 router.get('/kyc', protectSeller, insights.getKyc);
+// Aadhaar verification by UIDAI OTP (Cashfree Secure ID)
+const sellerKyc = require('../controllers/sellerKycController');
+router.post('/kyc/aadhaar/send-otp', protectSeller, sellerKyc.sendAadhaarOtp);
+router.post('/kyc/aadhaar/verify-otp', protectSeller, sellerKyc.verifyAadhaarOtp);
 router.get('/exhibitions', protectSeller, insights.listExhibitions);
 router.post('/exhibitions/:id/entries', protectSeller, insights.submitEntry);
 router.delete('/exhibitions/:id/entries/:artworkId', protectSeller, insights.withdrawEntry);

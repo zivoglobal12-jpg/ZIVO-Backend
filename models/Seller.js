@@ -5,6 +5,12 @@ const documentSchema = new mongoose.Schema({
   name: { type: String, default: '' },
   url: { type: String, default: '' },
   aadhaarNumber: { type: String, default: '' },
+  // Set when the seller confirmed this Aadhaar by UIDAI OTP (only the name is kept from the result).
+  verifiedVia: { type: String, enum: ['', 'aadhaar_otp'], default: '' },
+  verifiedAt: { type: Date, default: null },
+  nameOnRecord: { type: String, default: '' },
+  // Verified while AADHAAR_OTP_TEST_MODE was on (no real UIDAI check) — re-verify before going live.
+  verifiedInTestMode: { type: Boolean, default: false },
   status: { 
     type: String, 
     enum: ['approved', 'pending', 'rejected', ''],

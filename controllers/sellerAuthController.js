@@ -322,14 +322,16 @@ exports.updateSellerProfile = async (req, res) => {
               message: 'That Aadhaar number is not valid. Check all 12 digits and try again.',
             });
           }
+          // A new Aadhaar can only be added through OTP verification (POST /kyc/aadhaar/send-otp).
           const digits = normaliseAadhaar(req.body.aadhaarNumber);
           const previous = seller.documents?.idProof || {};
-          seller.documents.idProof = {
-            ...previous,
-            aadhaarNumber: digits,
-            // A new number goes back for review; resubmitting the same one keeps its status.
-            status: previous.aadhaarNumber === digits ? previous.status || 'pending' : 'pending',
-          };
+          if (previous.aadhaarNumber !== digits) {
+            return res.status(400).json({
+              success: false,
+              code: 'AADHAAR_OTP_REQUIRED',
+              message: 'Please verify your Aadhaar with OTP from the KYC screen.',
+            });
+          }
         }
       }
 
