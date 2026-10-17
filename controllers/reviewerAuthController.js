@@ -2,7 +2,7 @@ const jwt = require('jsonwebtoken');
 const Reviewer = require('../models/Reviewer');
 const Artwork = require('../models/Artwork');
 const cloudinary = require('cloudinary').v2;
-const nodemailer = require('nodemailer');
+const { normalizeIndianMobile, sendCode, checkCode, issuePhoneToken, readPhoneToken } = require('../utils/phoneOtp');
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -10,74 +10,57 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET,
 });
 
-// In-memory OTP store (email -> { otp, expiresAt })
-const otpStore = {};
+/** Reviewers may have a mobile stored as +91…, 91… or 10 digits: match on the last 10. */
+function mobileQuery(e164) {
+  const last10 = e164.slice(-10);
+  return { $or: [{ mobileNumber: e164 }, { mobileNumber: last10 }, { mobileNumber: new RegExp(last10 + '$') }] };
+}
 
-// Nodemailer transporter
-const transporter = nodemailer.createTransport({
-  service: 'gmail',
-  host: process.env.SMTP_HOST || 'smtp.gmail.com',
-  port: parseInt(process.env.SMTP_PORT) || 587,
-  secure: process.env.SMTP_SECURE === 'true',
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS,
-  },
-  tls: {
-    rejectUnauthorized: false,
-  },
-});
-
+// @desc    Send a verification code to the reviewer's mobile by SMS or call
+// @route   POST /api/reviewer-auth/register-send-otp   { mobileNumber, channel?: 'sms' | 'voice' }
+// @access  Public
 const sendOtp = async (req, res) => {
   try {
-    const { email } = req.body;
-    if (!email) return res.status(400).json({ success: false, message: 'Email is required' });
+    const mobile = normalizeIndianMobile(req.body.mobileNumber || req.body.phone);
+    if (!mobile) return res.status(400).json({ success: false, message: 'Enter a valid 10-digit Indian mobile number' });
+    const channel = req.body.channel === 'voice' ? 'voice' : 'sms';
+    const taken = await Reviewer.findOne(mobileQuery(mobile)).select('status').lean();
+    // A rejected reviewer may appeal by registering again with their own number.
+    if (taken && taken.status !== 'rejected') {
+      return res.status(400).json({ success: false, message: 'An account with this mobile number already exists. Please log in.' });
+    }
 
-    const otp = Math.floor(1000 + Math.random() * 9000).toString(); // 4-digit OTP
-    const expiresAt = Date.now() + 5 * 60 * 1000; // 5 minutes (300 seconds)
-    otpStore[email] = { otp, expiresAt };
-
-    await transporter.sendMail({
-      from: process.env.SMTP_FROM || '"Ziho" <no-reply@ziho.com>',
-      to: email,
-      subject: 'Ziho Reviewer — Your Email Verification Code',
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 480px; margin: auto; padding: 32px; background: #f9f9f9; border-radius: 12px;">
-          <h2 style="color: #1A1A2E; margin-bottom: 8px;">Verify Your Email</h2>
-          <p style="color: #555; margin-bottom: 24px;">Use the code below to verify your reviewer email address for Ziho. It expires in 5 minutes.</p>
-          <div style="font-size: 42px; font-weight: 800; letter-spacing: 16px; color: #C5A059; text-align: center; padding: 24px; background: #fff; border-radius: 8px; border: 2px dashed #C5A059;">
-            ${otp}
-          </div>
-          <p style="color: #888; font-size: 12px; margin-top: 24px; text-align: center;">If you didn't request this, you can safely ignore this email.</p>
-        </div>
-      `,
+    await sendCode(mobile, channel);
+    const shown = mobile.replace(/^(\+91)(\d{5})(\d{5})$/, '$1 $2 $3');
+    res.json({
+      success: true,
+      channel,
+      mobileNumber: mobile,
+      message: channel === 'voice' ? `You will get a call on ${shown} with your OTP` : `OTP sent by SMS to ${shown}`,
     });
-
-    res.json({ success: true, message: 'OTP sent to your email address.' });
   } catch (error) {
-    console.error('Error sending OTP:', error);
-    res.status(500).json({ success: false, message: 'Failed to send OTP. Please try again.' });
+    const status = error.status || 500;
+    if (status >= 500) console.error('Error sending reviewer OTP:', error);
+    res.status(status).json({ success: false, message: error.status ? error.message : 'Failed to send OTP. Please try again.' });
   }
 };
 
+// @desc    Check the code; returns a short-lived token that registration requires
+// @route   POST /api/reviewer-auth/register-verify-otp   { mobileNumber, otp }
+// @access  Public
 const verifyOtp = async (req, res) => {
   try {
-    const { email, otp } = req.body;
-    if (!email || !otp) return res.status(400).json({ success: false, message: 'Email and OTP are required' });
+    const mobile = normalizeIndianMobile(req.body.mobileNumber || req.body.phone);
+    if (!mobile || !req.body.otp) return res.status(400).json({ success: false, message: 'Mobile number and OTP are required' });
 
-    const record = otpStore[email];
-    if (!record) return res.status(400).json({ success: false, message: 'No OTP found. Please request a new one.' });
-    if (Date.now() > record.expiresAt) {
-      delete otpStore[email];
-      return res.status(400).json({ success: false, message: 'OTP has expired. Please request a new one.' });
-    }
-    if (record.otp !== otp) return res.status(400).json({ success: false, message: 'Incorrect OTP. Please try again.' });
+    const ok = await checkCode(mobile, String(req.body.otp).trim());
+    if (!ok) return res.status(400).json({ success: false, message: 'Incorrect OTP. Please try again.' });
 
-    delete otpStore[email]; // OTP consumed
-    res.json({ success: true, message: 'Email verified successfully.' });
+    res.json({ success: true, message: 'Mobile number verified.', mobileNumber: mobile, verificationToken: issuePhoneToken(mobile) });
   } catch (error) {
-    console.error('Error verifying OTP:', error);
-    res.status(500).json({ success: false, message: 'Server error during OTP verification.' });
+    const status = error.status || 500;
+    if (status >= 500) console.error('Error verifying reviewer OTP:', error);
+    res.status(status).json({ success: false, message: error.status ? error.message : 'Server error during OTP verification.' });
   }
 };
 
@@ -95,12 +78,13 @@ const authReviewer = async (req, res) => {
 
   try {
     const identifier = email || mobileNumber;
+    const asMobile = normalizeIndianMobile(identifier);
     const reviewer = await Reviewer.findOne({
-      $or: [{ email: identifier }, { mobileNumber: identifier }]
+      $or: [{ email: identifier }, { mobileNumber: identifier }, ...(asMobile ? mobileQuery(asMobile).$or : [])]
     });
 
     if (!reviewer) {
-      return res.status(404).json({ success: false, message: 'Account not found. Email or phone is not registered.' });
+      return res.status(404).json({ success: false, message: 'Account not found. This mobile number is not registered.' });
     }
 
     if (!(await reviewer.matchPassword(password))) {
@@ -144,19 +128,40 @@ const authReviewer = async (req, res) => {
 // @route   POST /api/reviewer-auth/register
 // @access  Public (Should be private in production)
 const registerReviewer = async (req, res) => {
-  const { name, email, mobileNumber, password } = req.body;
+  const { name, email, password, verificationToken } = req.body;
   const city = String(req.body.city || '').trim().slice(0, 80);
   const state = String(req.body.state || '').trim().slice(0, 80);
   const location = [city, state].filter(Boolean).join(', ');
 
   try {
-    const reviewerExists = await Reviewer.findOne({ email });
+    if (!name || !password) {
+      return res.status(400).json({ success: false, message: 'Please provide name, mobile number and password.' });
+    }
+    // Email is optional since sign-up uses the verified mobile number.
+    const cleanEmail = String(email || '').trim().toLowerCase() || undefined;
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ success: false, message: 'Enter a valid email address or leave it empty.' });
+    }
+    const mobileNumber = normalizeIndianMobile(req.body.mobileNumber);
+    if (!mobileNumber) return res.status(400).json({ success: false, message: 'Enter a valid 10-digit Indian mobile number' });
+    if (readPhoneToken(verificationToken) !== mobileNumber) {
+      return res.status(400).json({ success: false, code: 'PHONE_NOT_VERIFIED', message: 'Please verify your mobile number with the OTP first.' });
+    }
+
+    // The verified mobile number identifies the reviewer (an appeal finds their old account).
+    const reviewerExists = await Reviewer.findOne(mobileQuery(mobileNumber));
+    if (cleanEmail) {
+      const emailOwner = await Reviewer.findOne({ email: cleanEmail }).select('_id').lean();
+      if (emailOwner && String(emailOwner._id) !== String(reviewerExists?._id)) {
+        return res.status(400).json({ success: false, message: 'An account with this email already exists.' });
+      }
+    }
 
     if (reviewerExists) {
       if (reviewerExists.status === 'rejected') {
         reviewerExists.name = name;
-        reviewerExists.email = email;
-        if (mobileNumber) reviewerExists.mobileNumber = mobileNumber;
+        if (cleanEmail) reviewerExists.email = cleanEmail;
+        reviewerExists.mobileNumber = mobileNumber;
         if (city) reviewerExists.city = city;
         if (state) reviewerExists.state = state;
         if (location) reviewerExists.location = location;
@@ -182,16 +187,10 @@ const registerReviewer = async (req, res) => {
         });
       }
 
-      let errorMessage = 'Reviewer already exists.';
-      if (reviewerExists.email === email) {
-        errorMessage = 'Email already exists.';
-      }
-
-      return res.status(400).json({ success: false, message: errorMessage });
+      return res.status(400).json({ success: false, message: 'An account with this mobile number already exists. Please log in.' });
     }
 
-    const reviewerData = { name, email, password, city, state, location };
-    if (mobileNumber) reviewerData.mobileNumber = mobileNumber;
+    const reviewerData = { name, password, mobileNumber, city, state, location, ...(cleanEmail ? { email: cleanEmail } : {}) };
 
     const reviewer = await Reviewer.create(reviewerData);
 

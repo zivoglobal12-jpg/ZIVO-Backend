@@ -26,7 +26,8 @@ const bankDetailsSchema = new mongoose.Schema({
 
 const sellerSchema = new mongoose.Schema({
   name: { type: String, required: true },
-  email: { type: String, required: true, unique: true },
+  // Optional since sign-up moved to mobile OTP; unique only when present (see index below).
+  email: { type: String, default: undefined },
   password: { type: String, required: true, select: false },
   phone: { type: String, required: true, unique: true },
   avatar: { type: String, default: '' },
@@ -60,6 +61,9 @@ const sellerSchema = new mongoose.Schema({
     ref: 'Artwork'
   }]
 }, { timestamps: true });
+
+// One account per email, but any number of accounts may have none.
+sellerSchema.index({ email: 1 }, { unique: true, partialFilterExpression: { email: { $type: 'string' } } });
 
 // Ensure virtual fields are serialized
 sellerSchema.set('toJSON', {

@@ -12,10 +12,10 @@ const reviewerSchema = mongoose.Schema(
       type: String,
       required: [true, 'Please add a name'],
     },
+    // Optional since sign-up moved to mobile OTP; unique only when present (see index below).
     email: {
       type: String,
-      required: [true, 'Please add an email'],
-      unique: true,
+      default: undefined,
     },
     mobileNumber: {
       type: String,
@@ -73,6 +73,8 @@ reviewerSchema.methods.matchPassword = async function (enteredPassword) {
 };
 
 // Encrypt password using bcrypt
+reviewerSchema.index({ email: 1 }, { unique: true, partialFilterExpression: { email: { $type: 'string' } } });
+
 reviewerSchema.pre('save', async function () {
   if (!this.isModified('password')) {
     return;

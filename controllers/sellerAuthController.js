@@ -132,8 +132,13 @@ exports.registerSeller = async (req, res) => {
     const { name, email, password, phone: rawPhone, verificationToken, bankName, accountName, accountNo, ifscCode, aadhaarNumber, bio, city, state } = req.body;
 
     // Only require core fields — profile details are completed later
-    if (!name || !email || !password || !rawPhone) {
-      return res.status(400).json({ success: false, message: 'Please provide name, email, password and phone number.' });
+    if (!name || !password || !rawPhone) {
+      return res.status(400).json({ success: false, message: 'Please provide name, mobile number and password.' });
+    }
+    // Email is optional since sign-up uses the verified mobile number.
+    const cleanEmail = String(email || '').trim().toLowerCase() || undefined;
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ success: false, message: 'Enter a valid email address or leave it empty.' });
     }
 
     // The number must be the one verified by SMS a few minutes ago.
@@ -147,9 +152,7 @@ exports.registerSeller = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
     }
 
-    // Check if seller already exists with the same email or phone
-    let sellerExistsByEmail = await Seller.findOne({ email: email.trim().toLowerCase() });
-    if (sellerExistsByEmail) {
+    if (cleanEmail && (await Seller.findOne({ email: cleanEmail }))) {
       return res.status(400).json({ success: false, message: 'A seller with this email already exists' });
     }
 
@@ -159,7 +162,7 @@ exports.registerSeller = async (req, res) => {
 
     const sellerData = {
       name,
-      email,
+      ...(cleanEmail ? { email: cleanEmail } : {}),
       password,
       phone,
       bio: bio || '',
@@ -190,7 +193,8 @@ exports.registerSeller = async (req, res) => {
       data: {
         id: seller._id,
         name: seller.name,
-        email: seller.email,
+        email: seller.email || '',
+        phone: seller.phone,
         status: seller.status
       }
     });
@@ -206,10 +210,11 @@ exports.registerSeller = async (req, res) => {
 // @access  Public
 exports.loginSeller = async (req, res) => {
   try {
-    const { email, password, captchaId, captchaInput } = req.body;
+    const { email, phone, password, captchaId, captchaInput } = req.body;
+    const identifier = String(phone || email || '').trim();
 
-    if (!email || !password) {
-      return res.status(400).json({ success: false, message: 'Please provide email and password' });
+    if (!identifier || !password) {
+      return res.status(400).json({ success: false, message: 'Please provide your mobile number and password' });
     }
 
     if (captchaId && captchaInput) {
@@ -220,10 +225,13 @@ exports.loginSeller = async (req, res) => {
     }
 
     // Check for seller and explicitly select password field
-    const seller = await Seller.findOne({ email }).select('+password');
+    const mobile = normalizeIndianMobile(identifier);
+    const seller = mobile
+      ? await findByPhone(mobile).select('+password')
+      : await Seller.findOne({ email: identifier }).select('+password');
 
     if (!seller) {
-      return res.status(404).json({ success: false, message: 'Account not found. This email is not registered.' });
+      return res.status(404).json({ success: false, message: 'Account not found. This mobile number is not registered.' });
     }
 
     if (!(await seller.matchPassword(password))) {
@@ -241,7 +249,8 @@ exports.loginSeller = async (req, res) => {
       data: {
         id: seller._id,
         name: seller.name,
-        email: seller.email,
+        email: seller.email || '',
+        phone: seller.phone,
         status: seller.status,
         kycStatus: seller.kycStatus
       }
