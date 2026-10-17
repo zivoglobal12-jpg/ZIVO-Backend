@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { registerSeller, loginSeller, logoutSeller, updateSellerProfile, getSellerProfile, sendOtp, verifyOtp, getCaptcha } = require('../controllers/sellerAuthController');
 const { protectSeller } = require('../middleware/authMiddleware');
+const sellerAuth = require('../controllers/sellerAuthController');
 const insights = require('../controllers/sellerInsightsController');
 const wallet = require('../controllers/sellerWalletController');
 
@@ -11,6 +12,10 @@ router.post('/verify-otp', verifyOtp);
 router.post('/register', registerSeller);
 router.post('/login', loginSeller);
 router.post('/logout', logoutSeller);
+// Forgot password: mobile OTP → confirm account → new password
+router.post('/forgot-password/send-otp', sellerAuth.forgotPasswordSendOtp);
+router.post('/forgot-password/verify-otp', sellerAuth.forgotPasswordVerifyOtp);
+router.post('/forgot-password/reset', sellerAuth.forgotPasswordReset);
 router.put('/profile', protectSeller, updateSellerProfile);
 router.get('/profile', protectSeller, getSellerProfile);
 

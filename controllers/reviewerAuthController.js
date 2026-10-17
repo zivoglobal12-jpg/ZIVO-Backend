@@ -395,7 +395,25 @@ const logoutReviewer = async (req, res) => {
   res.json({ success: true, message: 'Successfully logged out of reviewer portal.' });
 };
 
+// ─── Forgot password by mobile OTP ────────────────────────────────────────────
+const { createPasswordReset } = require('../utils/passwordReset');
+const reviewerReset = createPasswordReset({
+  role: 'reviewer',
+  findByMobile: (mobile) => Reviewer.findOne(mobileQuery(mobile)),
+  preview: (account) => ({
+    name: account.name,
+    avatar: account.avatarUrl || '',
+    location: [account.city, account.state].filter(Boolean).join(', '),
+    memberSince: account.createdAt,
+    email: account.email ? account.email.replace(/^(.).*(@.*)$/, '$1•••$2') : '',
+  }),
+  blocked: (account) => (account.status === 'suspended' ? 'Your account is banned. Contact admin.' : null),
+});
+
 module.exports = {
+  forgotPasswordSendOtp: reviewerReset.sendOtp,
+  forgotPasswordVerifyOtp: reviewerReset.verifyOtp,
+  forgotPasswordReset: reviewerReset.reset(Reviewer),
   authReviewer,
   registerReviewer,
   getReviewerProfile,

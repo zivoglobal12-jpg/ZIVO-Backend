@@ -374,3 +374,25 @@ exports.getSellerProfile = async (req, res) => {
     res.status(500).json({ success: false, message: 'Server error' });
   }
 };
+
+
+// ─── Forgot password by mobile OTP ────────────────────────────────────────────
+const { createPasswordReset } = require('../utils/passwordReset');
+const sellerReset = createPasswordReset({
+  role: 'seller',
+  findByMobile: findByPhone,
+  preview: (account) => ({
+    name: account.name,
+    avatar: account.avatar || '',
+    location: [account.city, account.state].filter(Boolean).join(', '),
+    memberSince: account.createdAt,
+    email: account.email ? account.email.replace(/^(.).*(@.*)$/, '$1•••$2') : '',
+  }),
+  blocked: (account) => (account.status === 'suspended' ? 'This account has been suspended. Please contact support.' : null),
+});
+// POST /api/seller-auth/forgot-password/send-otp   { phone, channel? }
+exports.forgotPasswordSendOtp = sellerReset.sendOtp;
+// POST /api/seller-auth/forgot-password/verify-otp { phone, otp } → { account, resetToken }
+exports.forgotPasswordVerifyOtp = sellerReset.verifyOtp;
+// POST /api/seller-auth/forgot-password/reset      { resetToken, password }
+exports.forgotPasswordReset = sellerReset.reset(Seller);
