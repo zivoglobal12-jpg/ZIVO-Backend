@@ -5,8 +5,13 @@ const PhoneOtp = require('../models/PhoneOtp');
 /**
  * Mobile number verification by SMS. We generate the 6-digit code, keep only
  * its HMAC in MongoDB (works on serverless, where memory is not shared), and
- * hand the SMS to 2Factor.in (TWOFACTOR_API_KEY), an Indian OTP gateway that
- * covers DLT compliance for OTP messages.
+ * hand delivery to 2Factor.in (TWOFACTOR_API_KEY), an Indian OTP gateway.
+ *
+ * Two channels, the seller picks:
+ *   sms    text message. Needs an approved OTP template on 2Factor for India's
+ *          DLT rules; set its name in TWOFACTOR_SMS_TEMPLATE. Until one is
+ *          approved, 2Factor may deliver the code as a call instead.
+ *   voice  an automated call that reads the code out.
  *
  * For local development without a key, OTP_DEV_MODE=true prints the code to
  * the server console instead of sending it (never in production).
@@ -45,12 +50,20 @@ function hashCode(phone, code) {
   return crypto.createHmac('sha256', process.env.JWT_SECRET).update(`${phone}:${code}`).digest('hex');
 }
 
-async function sendViaTwoFactor(phone, code) {
+const CHANNELS = ['sms', 'voice'];
+
+function twoFactorUrl(phone, code, channel) {
   const key = encodeURIComponent(process.env.TWOFACTOR_API_KEY);
   const mobile = phone.slice(-10);
+  if (channel === 'voice') return `https://2factor.in/API/V1/${key}/VOICE/${mobile}/${code}`;
+  const template = process.env.TWOFACTOR_SMS_TEMPLATE;
+  return `https://2factor.in/API/V1/${key}/SMS/${mobile}/${code}${template ? `/${encodeURIComponent(template)}` : ''}`;
+}
+
+async function sendViaTwoFactor(phone, code, channel) {
   let data = {};
   try {
-    const res = await fetch(`https://2factor.in/API/V1/${key}/SMS/${mobile}/${code}`, { method: 'POST' });
+    const res = await fetch(twoFactorUrl(phone, code, channel), { method: 'POST' });
     data = await res.json().catch(() => ({}));
     if (res.ok && data.Status === 'Success') return;
   } catch (error) {
@@ -58,14 +71,15 @@ async function sendViaTwoFactor(phone, code) {
     throw otpError('Could not send the verification SMS. Please try again.', 502);
   }
   // Never log the code; the gateway's own message is enough to diagnose.
-  console.error('[2factor] send failed:', data.Status, data.Details);
+  console.error(`[2factor] ${channel} send failed:`, data.Status, data.Details);
   if (/balance|credit/i.test(String(data.Details))) throw otpError('SMS service is temporarily unavailable. Please try again later.', 503);
   if (/invalid.*(phone|number)/i.test(String(data.Details))) throw otpError('This mobile number is not valid.');
   throw otpError('Could not send the verification SMS. Please try again.', 502);
 }
 
-/** Create a fresh code for `phone` (+91…) and send it. */
-async function sendCode(phone) {
+/** Create a fresh code for `phone` (+91…) and send it by `channel` ('sms' or 'voice'). */
+async function sendCode(phone, channel = 'sms') {
+  if (!CHANNELS.includes(channel)) throw otpError('Choose SMS or a phone call.');
   if (!smsConfigured() && !devMode()) throw otpError('SMS verification is not configured on the server yet.', 503);
 
   const existing = await PhoneOtp.findOne({ phone });
@@ -84,13 +98,13 @@ async function sendCode(phone) {
 
   if (smsConfigured()) {
     try {
-      await sendViaTwoFactor(phone, code);
+      await sendViaTwoFactor(phone, code, channel);
     } catch (error) {
       await PhoneOtp.deleteOne({ phone }); // nothing was sent, so allow an immediate retry
       throw error;
     }
   } else {
-    console.log(`[otp-dev] Verification code for ${phone}: ${code}`);
+    console.log(`[otp-dev] Verification code for ${phone} (${channel}): ${code}`);
   }
 }
 

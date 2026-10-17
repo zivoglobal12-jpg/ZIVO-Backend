@@ -64,11 +64,12 @@ function findByPhone(e164) {
 }
 
 // @desc    Send a verification code by SMS to the seller's mobile number
-// @route   POST /api/seller-auth/send-otp   { phone, email?, captchaId?, captchaInput? }
+// @route   POST /api/seller-auth/send-otp   { phone, channel?: 'sms' | 'voice', email?, captchaId?, captchaInput? }
 // @access  Public
 exports.sendOtp = async (req, res) => {
   try {
     const { email, phone, captchaId, captchaInput } = req.body;
+    const channel = req.body.channel === 'voice' ? 'voice' : 'sms';
     const mobile = normalizeIndianMobile(phone);
     if (!mobile) return res.status(400).json({ success: false, message: 'Enter a valid 10-digit Indian mobile number' });
 
@@ -89,8 +90,14 @@ exports.sendOtp = async (req, res) => {
       }
     }
 
-    await sendCode(mobile);
-    res.json({ success: true, message: `OTP sent to ${mobile.replace(/^(\+91)(\d{5})(\d{5})$/, '$1 $2 $3')}`, phone: mobile });
+    await sendCode(mobile, channel);
+    const shown = mobile.replace(/^(\+91)(\d{5})(\d{5})$/, '$1 $2 $3');
+    res.json({
+      success: true,
+      channel,
+      phone: mobile,
+      message: channel === 'voice' ? `You will get a call on ${shown} with your OTP` : `OTP sent by SMS to ${shown}`,
+    });
   } catch (error) {
     const status = error.status || 500;
     if (status >= 500) console.error('Error sending OTP:', error);
