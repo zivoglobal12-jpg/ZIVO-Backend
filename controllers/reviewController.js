@@ -199,26 +199,39 @@ exports.submitOffer = async (req, res) => {
     const { artworkId, offerAmount, reviewerNotes } = req.body;
 
     if (!artworkId || !offerAmount) {
-      return res.status(400).json({ message: 'Artwork ID and offer amount are required' });
+      return res.status(400).json({ success: false, message: 'Artwork ID and offer amount are required' });
     }
 
     const artwork = await Artwork.findById(artworkId);
     if (!artwork) {
-      return res.status(404).json({ message: 'Artwork not found' });
+      return res.status(404).json({ success: false, message: 'Artwork not found' });
     }
 
-    artwork.status = 'awaiting_seller_response';
-    artwork.currentOffer = Number(offerAmount);
-    // Offer expires in 24 hours
-    artwork.offerExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const numericOffer = Number(offerAmount);
+
+    // If reviewer approves at or above asking price, directly activate and list
+    if (numericOffer >= Number(artwork.price)) {
+      artwork.status = 'active';
+      artwork.price = numericOffer;
+    } else {
+      artwork.status = 'awaiting_seller_response';
+      artwork.currentOffer = numericOffer;
+      artwork.offerExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    }
+
     if (reviewerNotes) artwork.reviewerNotes = reviewerNotes;
 
     await artwork.save();
 
-    res.status(200).json({ message: 'Offer successfully sent to seller', artwork });
+    res.status(200).json({
+      success: true,
+      message: artwork.status === 'active' ? 'Artwork approved and listed successfully' : 'Offer successfully sent to seller',
+      status: artwork.status,
+      artwork
+    });
   } catch (error) {
     console.error('Error in submitOffer:', error);
-    res.status(500).json({ message: 'Server error while submitting offer', error: error.message });
+    res.status(500).json({ success: false, message: 'Server error while submitting offer', error: error.message });
   }
 };
 
@@ -228,22 +241,25 @@ exports.acceptCounterOffer = async (req, res) => {
     const { artworkId } = req.body;
 
     if (!artworkId) {
-      return res.status(400).json({ message: 'Artwork ID is required' });
+      return res.status(400).json({ success: false, message: 'Artwork ID is required' });
     }
 
     const artwork = await Artwork.findById(artworkId);
     if (!artwork) {
-      return res.status(404).json({ message: 'Artwork not found' });
+      return res.status(404).json({ success: false, message: 'Artwork not found' });
     }
 
-    // Set status back to awaiting_seller_response so seller can definitively accept it
-    artwork.status = 'awaiting_seller_response';
+    // Reviewer accepted seller's counter offer: finalize the agreed price and mark active so it gets listed
+    if (artwork.currentOffer) {
+      artwork.price = artwork.currentOffer;
+    }
+    artwork.status = 'active';
 
     await artwork.save();
 
-    res.status(200).json({ message: 'Counter offer accepted successfully', artwork });
+    res.status(200).json({ success: true, message: 'Counter offer accepted successfully. Artwork is now active.', artwork });
   } catch (error) {
     console.error('Error in acceptCounterOffer:', error);
-    res.status(500).json({ message: 'Server error while accepting counter offer', error: error.message });
+    res.status(500).json({ success: false, message: 'Server error while accepting counter offer', error: error.message });
   }
 };

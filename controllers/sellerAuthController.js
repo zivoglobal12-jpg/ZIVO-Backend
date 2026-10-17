@@ -2,7 +2,7 @@ const Seller = require('../models/Seller');
 const { isValidAadhaar, normaliseAadhaar } = require('../utils/aadhaar');
 const jwt = require('jsonwebtoken');
 const cloudinary = require('cloudinary').v2;
-const nodemailer = require('nodemailer');
+const { normalizeIndianMobile, sendCode, checkCode, issuePhoneToken, readPhoneToken } = require('../utils/phoneOtp');
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -10,8 +10,6 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET,
 });
 
-// In-memory OTP store (email -> { otp, expiresAt })
-const otpStore = {};
 
 // In-memory CAPTCHA store (captchaId -> { code, expiresAt })
 const captchaStore = {};
@@ -53,17 +51,6 @@ const validateCaptchaToken = (captchaId, captchaInput) => {
   return isMatch;
 };
 
-// Nodemailer transporter
-const transporter = nodemailer.createTransport({
-  host: process.env.SMTP_HOST,
-  port: parseInt(process.env.SMTP_PORT) || 587,
-  secure: process.env.SMTP_SECURE === 'true',
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS,
-  },
-});
-
 // Helper function to generate JWT
 const generateToken = (id) => {
   return jwt.sign({ id }, process.env.JWT_SECRET, {
@@ -71,33 +58,28 @@ const generateToken = (id) => {
   });
 };
 
-// @desc    Send OTP to email for registration verification
-// @route   POST /api/seller-auth/send-otp
+function findByPhone(e164) {
+  const last10 = e164.slice(-10);
+  return Seller.findOne({ $or: [{ phone: e164 }, { phone: last10 }, { phone: new RegExp(last10 + '$') }] });
+}
+
+// @desc    Send a verification code by SMS to the seller's mobile number
+// @route   POST /api/seller-auth/send-otp   { phone, email?, captchaId?, captchaInput? }
 // @access  Public
 exports.sendOtp = async (req, res) => {
   try {
     const { email, phone, captchaId, captchaInput } = req.body;
-    if (!email) return res.status(400).json({ success: false, message: 'Email is required' });
+    const mobile = normalizeIndianMobile(phone);
+    if (!mobile) return res.status(400).json({ success: false, message: 'Enter a valid 10-digit Indian mobile number' });
 
-    // Check if seller already exists with the same email
-    const existingSellerEmail = await Seller.findOne({ email: email.trim().toLowerCase() });
-    if (existingSellerEmail) {
-      return res.status(400).json({ success: false, message: 'An account with this email address already exists. Please log in.' });
-    }
-
-    // Check if seller already exists with the same phone
-    if (phone) {
-      const cleanPhone = phone.replace(/\D/g, '').slice(-10);
-      const existingSellerPhone = await Seller.findOne({
-        $or: [
-          { phone: phone.trim() },
-          { phone: cleanPhone },
-          { phone: new RegExp(cleanPhone + '$') }
-        ]
-      });
-      if (existingSellerPhone) {
-        return res.status(400).json({ success: false, message: 'An account with this phone number already exists. Please log in.' });
+    if (email) {
+      const existingSellerEmail = await Seller.findOne({ email: String(email).trim().toLowerCase() });
+      if (existingSellerEmail) {
+        return res.status(400).json({ success: false, message: 'An account with this email address already exists. Please log in.' });
       }
+    }
+    if (await findByPhone(mobile)) {
+      return res.status(400).json({ success: false, message: 'An account with this phone number already exists. Please log in.' });
     }
 
     if (captchaId && captchaInput) {
@@ -107,54 +89,31 @@ exports.sendOtp = async (req, res) => {
       }
     }
 
-    const otp = Math.floor(1000 + Math.random() * 9000).toString(); // 4-digit OTP
-    const expiresAt = Date.now() + 5 * 60 * 1000; // 5 minutes (300 seconds)
-    otpStore[email] = { otp, expiresAt };
-
-    await transporter.sendMail({
-      from: process.env.SMTP_FROM || '"Kalivo" <no-reply@kalivo.com>',
-      to: email,
-      subject: 'Kalivo — Your Email Verification Code',
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 480px; margin: auto; padding: 32px; background: #f9f9f9; border-radius: 12px;">
-          <h2 style="color: #1A1A2E; margin-bottom: 8px;">Verify Your Email</h2>
-          <p style="color: #555; margin-bottom: 24px;">Use the code below to verify your email address for Kalivo. It expires in 5 minutes.</p>
-          <div style="font-size: 42px; font-weight: 800; letter-spacing: 16px; color: #C5A059; text-align: center; padding: 24px; background: #fff; border-radius: 8px; border: 2px dashed #C5A059;">
-            ${otp}
-          </div>
-          <p style="color: #888; font-size: 12px; margin-top: 24px; text-align: center;">If you didn't request this, you can safely ignore this email.</p>
-        </div>
-      `,
-    });
-
-    res.json({ success: true, message: 'OTP sent to your email address.' });
+    await sendCode(mobile);
+    res.json({ success: true, message: `OTP sent to ${mobile.replace(/^(\+91)(\d{5})(\d{5})$/, '$1 $2 $3')}`, phone: mobile });
   } catch (error) {
-    console.error('Error sending OTP:', error);
-    res.status(500).json({ success: false, message: 'Failed to send OTP. Please try again.' });
+    const status = error.status || 500;
+    if (status >= 500) console.error('Error sending OTP:', error);
+    res.status(status).json({ success: false, message: error.status ? error.message : 'Failed to send OTP. Please try again.' });
   }
 };
 
-// @desc    Verify OTP
-// @route   POST /api/seller-auth/verify-otp
+// @desc    Check the SMS code; returns a short-lived token that registration requires
+// @route   POST /api/seller-auth/verify-otp   { phone, otp }
 // @access  Public
 exports.verifyOtp = async (req, res) => {
   try {
-    const { email, otp } = req.body;
-    if (!email || !otp) return res.status(400).json({ success: false, message: 'Email and OTP are required' });
+    const mobile = normalizeIndianMobile(req.body.phone);
+    if (!mobile || !req.body.otp) return res.status(400).json({ success: false, message: 'Mobile number and OTP are required' });
 
-    const record = otpStore[email];
-    if (!record) return res.status(400).json({ success: false, message: 'No OTP found. Please request a new one.' });
-    if (Date.now() > record.expiresAt) {
-      delete otpStore[email];
-      return res.status(400).json({ success: false, message: 'OTP has expired. Please request a new one.' });
-    }
-    if (record.otp !== otp) return res.status(400).json({ success: false, message: 'Incorrect OTP. Please try again.' });
+    const ok = await checkCode(mobile, String(req.body.otp).trim());
+    if (!ok) return res.status(400).json({ success: false, message: 'Incorrect OTP. Please try again.' });
 
-    delete otpStore[email]; // OTP consumed
-    res.json({ success: true, message: 'Email verified successfully.' });
+    res.json({ success: true, message: 'Mobile number verified.', phone: mobile, verificationToken: issuePhoneToken(mobile) });
   } catch (error) {
-    console.error('Error verifying OTP:', error);
-    res.status(500).json({ success: false, message: 'Server error during OTP verification.' });
+    const status = error.status || 500;
+    if (status >= 500) console.error('Error verifying OTP:', error);
+    res.status(status).json({ success: false, message: error.status ? error.message : 'Server error during OTP verification.' });
   }
 };
 
@@ -163,11 +122,18 @@ exports.verifyOtp = async (req, res) => {
 // @access  Public
 exports.registerSeller = async (req, res) => {
   try {
-    const { name, email, password, phone, bankName, accountName, accountNo, ifscCode, aadhaarNumber, bio, city, state } = req.body;
+    const { name, email, password, phone: rawPhone, verificationToken, bankName, accountName, accountNo, ifscCode, aadhaarNumber, bio, city, state } = req.body;
 
     // Only require core fields — profile details are completed later
-    if (!name || !email || !password || !phone) {
+    if (!name || !email || !password || !rawPhone) {
       return res.status(400).json({ success: false, message: 'Please provide name, email, password and phone number.' });
+    }
+
+    // The number must be the one verified by SMS a few minutes ago.
+    const phone = normalizeIndianMobile(rawPhone);
+    if (!phone) return res.status(400).json({ success: false, message: 'Enter a valid 10-digit Indian mobile number' });
+    if (readPhoneToken(verificationToken) !== phone) {
+      return res.status(400).json({ success: false, code: 'PHONE_NOT_VERIFIED', message: 'Please verify your mobile number with the OTP first.' });
     }
 
     if (password.length < 6) {
@@ -180,15 +146,7 @@ exports.registerSeller = async (req, res) => {
       return res.status(400).json({ success: false, message: 'A seller with this email already exists' });
     }
 
-    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
-    let sellerExistsByPhone = await Seller.findOne({
-      $or: [
-        { phone: phone.trim() },
-        { phone: cleanPhone },
-        { phone: new RegExp(cleanPhone + '$') }
-      ]
-    });
-    if (sellerExistsByPhone) {
+    if (await findByPhone(phone)) {
       return res.status(400).json({ success: false, message: 'A seller with this phone number already exists' });
     }
 

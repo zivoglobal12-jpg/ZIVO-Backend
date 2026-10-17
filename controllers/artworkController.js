@@ -355,7 +355,8 @@ exports.acceptOffer = async (req, res) => {
     await artwork.save();
     res.status(200).json({ success: true, message: 'Offer accepted successfully. Artwork is now active.', data: artwork });
   } catch (error) {
-    res.status(500).json({ success: false, message: 'Server error' });
+    console.error('Error in acceptOffer:', error);
+    res.status(500).json({ success: false, message: 'Server error', error: error.message });
   }
 };
 
