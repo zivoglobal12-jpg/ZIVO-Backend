@@ -50,7 +50,7 @@ function hashCode(phone, code) {
   return crypto.createHmac('sha256', process.env.JWT_SECRET).update(`${phone}:${code}`).digest('hex');
 }
 
-const CHANNELS = ['sms', 'voice'];
+const CHANNELS = ['sms', 'voice', 'both'];
 
 function twoFactorUrl(phone, code, channel) {
   const key = encodeURIComponent(process.env.TWOFACTOR_API_KEY);
@@ -77,9 +77,9 @@ async function sendViaTwoFactor(phone, code, channel) {
   throw otpError('Could not send the verification SMS. Please try again.', 502);
 }
 
-/** Create a fresh code for `phone` (+91…) and send it by `channel` ('sms' or 'voice'). */
+/** Create a fresh code for `phone` (+91…) and send it by `channel`: 'sms', 'voice', or 'both' (same code, SMS + call). */
 async function sendCode(phone, channel = 'sms') {
-  if (!CHANNELS.includes(channel)) throw otpError('Choose SMS or a phone call.');
+  if (!CHANNELS.includes(channel)) throw otpError('Choose SMS, a phone call, or both.');
   if (!smsConfigured() && !devMode()) throw otpError('SMS verification is not configured on the server yet.', 503);
 
   const existing = await PhoneOtp.findOne({ phone });
@@ -97,11 +97,11 @@ async function sendCode(phone, channel = 'sms') {
   );
 
   if (smsConfigured()) {
-    try {
-      await sendViaTwoFactor(phone, code, channel);
-    } catch (error) {
+    const routes = channel === 'both' ? ['sms', 'voice'] : [channel];
+    const results = await Promise.allSettled(routes.map((route) => sendViaTwoFactor(phone, code, route)));
+    if (results.every((r) => r.status === 'rejected')) {
       await PhoneOtp.deleteOne({ phone }); // nothing was sent, so allow an immediate retry
-      throw error;
+      throw results[0].reason;
     }
   } else {
     console.log(`[otp-dev] Verification code for ${phone} (${channel}): ${code}`);

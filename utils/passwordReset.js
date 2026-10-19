@@ -49,13 +49,13 @@ function createPasswordReset({ role, findByMobile, preview, blocked = () => null
       const reason = blocked(account);
       if (reason) return fail(res, 403, reason);
 
-      const channel = req.body.channel === 'voice' ? 'voice' : 'sms';
+      const channel = ['voice', 'both'].includes(req.body.channel) ? req.body.channel : 'sms';
       await sendCode(mobile, channel);
       const shown = mobile.replace(/^(\+91)(\d{5})(\d{5})$/, '$1 $2 $3');
       res.json({
         success: true,
         channel,
-        message: channel === 'voice' ? `You will get a call on ${shown} with your OTP` : `OTP sent by SMS to ${shown}`,
+        message: channel === 'voice' ? `You will get a call on ${shown} with your OTP` : channel === 'both' ? `OTP sent by SMS and a call to ${shown}` : `OTP sent by SMS to ${shown}`,
       });
     } catch (error) {
       handleError(res, error, label);

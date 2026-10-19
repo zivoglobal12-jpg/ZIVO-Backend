@@ -69,7 +69,7 @@ function findByPhone(e164) {
 exports.sendOtp = async (req, res) => {
   try {
     const { email, phone, captchaId, captchaInput } = req.body;
-    const channel = req.body.channel === 'voice' ? 'voice' : 'sms';
+    const channel = ['voice', 'both'].includes(req.body.channel) ? req.body.channel : 'sms';
     const mobile = normalizeIndianMobile(phone);
     if (!mobile) return res.status(400).json({ success: false, message: 'Enter a valid 10-digit Indian mobile number' });
 
@@ -96,7 +96,7 @@ exports.sendOtp = async (req, res) => {
       success: true,
       channel,
       phone: mobile,
-      message: channel === 'voice' ? `You will get a call on ${shown} with your OTP` : `OTP sent by SMS to ${shown}`,
+      message: channel === 'voice' ? `You will get a call on ${shown} with your OTP` : channel === 'both' ? `OTP sent by SMS and a call to ${shown}` : `OTP sent by SMS to ${shown}`,
     });
   } catch (error) {
     const status = error.status || 500;

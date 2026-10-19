@@ -23,7 +23,7 @@ const sendOtp = async (req, res) => {
   try {
     const mobile = normalizeIndianMobile(req.body.mobileNumber || req.body.phone);
     if (!mobile) return res.status(400).json({ success: false, message: 'Enter a valid 10-digit Indian mobile number' });
-    const channel = req.body.channel === 'voice' ? 'voice' : 'sms';
+    const channel = ['voice', 'both'].includes(req.body.channel) ? req.body.channel : 'sms';
     const taken = await Reviewer.findOne(mobileQuery(mobile)).select('status').lean();
     // A rejected reviewer may appeal by registering again with their own number.
     if (taken && taken.status !== 'rejected') {
@@ -36,7 +36,7 @@ const sendOtp = async (req, res) => {
       success: true,
       channel,
       mobileNumber: mobile,
-      message: channel === 'voice' ? `You will get a call on ${shown} with your OTP` : `OTP sent by SMS to ${shown}`,
+      message: channel === 'voice' ? `You will get a call on ${shown} with your OTP` : channel === 'both' ? `OTP sent by SMS and a call to ${shown}` : `OTP sent by SMS to ${shown}`,
     });
   } catch (error) {
     const status = error.status || 500;
