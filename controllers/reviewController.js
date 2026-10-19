@@ -25,8 +25,9 @@ exports.evaluatePrice = async (req, res) => {
 
     // Prepare prompt
     const promptText = `
-    You are an expert fine art appraiser and market analyst.
-    Please evaluate the following artwork and provide a market valuation:
+    You are an expert fine art appraiser and market analyst for the Indian art market.
+    Please evaluate the following artwork and provide a market valuation.
+    ALL amounts in this request and in your answer are in Indian Rupees (INR, ₹), as whole rupees. Never use US dollars.
     
     Title: ${artwork.title}
     Artist: ${artwork.artistName}
@@ -35,14 +36,14 @@ exports.evaluatePrice = async (req, res) => {
     Dimensions: ${artwork.dimensions}
     Year: ${artwork.year}
     Condition: ${artwork.condition || 'Not specified'}
-    Current Listed Price: $${artwork.price}
+    Seller's Asking Price: ₹${artwork.price} (INR)
     Description: ${artwork.description || 'Not specified'}
-    Media URLs (for context): ${[artwork.image, ...(artwork.images || []), artwork.video, ...(artwork.videos || [])].filter(Boolean).join(', ')}
+    Media URLs (for context): ${[artwork.imageUrl, ...(artwork.additionalImages || []), artwork.videoUrl].filter(Boolean).join(', ')}
     
     Based on these details, please provide:
-    1. A minimum estimated market value (minPrice)
-    2. A maximum estimated market value (maxPrice)
-    3. A recommended offer price (estimatedValue)
+    1. A minimum estimated market value in INR (minPrice)
+    2. A maximum estimated market value in INR (maxPrice)
+    3. A recommended offer price in INR (estimatedValue), normally close to the seller's asking price
     4. A concise reasoning for this valuation (reasoning)
     5. A simulated market trend trajectory (7 data points for Jan, Mar, May, Jul, Sep, Nov, Dec) for the years 2023 and 2024 (marketTrend). The values should be scaled appropriately based on the estimatedValue.
     6. A Demand Index out of 10 (demandIndex, e.g., "8.5 / 10")
@@ -50,13 +51,13 @@ exports.evaluatePrice = async (req, res) => {
     
     Respond STRICTLY with a valid JSON object in this format (no markdown formatting, no other text):
     {
-      "minPrice": 1000,
-      "maxPrice": 2000,
-      "estimatedValue": 1500,
+      "minPrice": 40000,
+      "maxPrice": 55000,
+      "estimatedValue": 47000,
       "reasoning": "Your short reasoning here.",
       "marketTrend": {
-        "2023": [900, 950, 1000, 1100, 1150, 1200, 1250],
-        "2024": [1250, 1300, 1280, 1350, 1400, 1450, 1500]
+        "2023": [38000, 39000, 40000, 41500, 42500, 43500, 44500],
+        "2024": [44500, 45000, 44800, 45500, 46000, 46500, 47000]
       },
       "demandIndex": "9.4 / 10",
       "popularity": "Top 2%"
