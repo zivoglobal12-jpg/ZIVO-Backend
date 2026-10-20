@@ -160,7 +160,10 @@ exports.uploadArtwork = async (req, res) => {
       locationType: locationType || 'live',
       reviewerId: assignedReviewerId,
       assignmentExpiresAt: assignedReviewerId ? new Date(Date.now() + 24 * 60 * 60 * 1000) : null,
-      status: 'pending_review'
+      status: 'pending_review',
+      // Not on the buyer storefront until the admin buys, prices and publishes it.
+      storefront: { published: false },
+      negotiation: [{ by: 'seller', action: 'listed', amount: numericPrice, note: 'Uploaded with this asking price' }]
     });
 
     res.status(201).json({
@@ -351,7 +354,8 @@ exports.acceptOffer = async (req, res) => {
     if (artwork.currentOffer) {
       artwork.price = artwork.currentOffer;
     }
-    artwork.status = 'active'; 
+    artwork.status = 'active';
+    artwork.negotiation.push({ by: 'seller', action: 'accepted', amount: Number(artwork.price), note: "Accepted the reviewer's offer" });
     await artwork.save();
     res.status(200).json({ success: true, message: 'Offer accepted successfully. Artwork is now active.', data: artwork });
   } catch (error) {
@@ -380,6 +384,12 @@ exports.counterOffer = async (req, res) => {
     artwork.status = 'counter_offer_under_review';
     artwork.currentOffer = numericAmount;
     artwork.counterOfferCount = (artwork.counterOfferCount || 0) + 1;
+    artwork.negotiation.push({
+      by: 'seller',
+      action: 'counter',
+      amount: numericAmount,
+      note: req.body.note ? String(req.body.note).slice(0, 500) : `Counter offer ${artwork.counterOfferCount} of 3`,
+    });
     
     await artwork.save();
 

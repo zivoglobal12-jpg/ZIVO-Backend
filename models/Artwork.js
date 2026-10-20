@@ -55,6 +55,29 @@ const artworkSchema = new mongoose.Schema({
     default: null
   },
   reservedUntil: { type: Date, default: null },
+  // The buyer storefront. Nothing reaches buyers until the admin has bought the
+  // piece, set Kalivo's selling price and published it from Products.
+  // No defaults on purpose: older documents simply lack these fields.
+  storefront: {
+    published: { type: Boolean },
+    priceInr: { type: Number, min: 0 },
+    purchased: { type: Boolean },
+    purchasedVia: { type: String, enum: ['pickup', 'manual', 'legacy'] },
+    purchasedAt: { type: Date },
+    publishedAt: { type: Date },
+    publishedBy: { type: String },
+    unpublishedAt: { type: Date },
+    adminNotes: { type: String }
+  },
+  // Seller ↔ reviewer price conversation, oldest first.
+  negotiation: [{
+    by: { type: String, enum: ['seller', 'reviewer', 'ai', 'system'] },
+    action: { type: String },
+    amount: { type: Number },
+    note: { type: String, default: '' },
+    at: { type: Date, default: Date.now },
+    _id: false
+  }],
   // Kalivo buying the physical piece from the seller (pickup → inspection).
   // Kept apart from `status`, which is about the storefront listing.
   acquisition: {

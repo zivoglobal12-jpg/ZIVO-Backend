@@ -1,7 +1,7 @@
 const Artwork = require('../models/Artwork');
 const { getRate, inrToUsd } = require('../utils/currency');
 const Buyer = require('../models/Buyer');
-const { BUYER_PROJECTION } = require('../utils/buyerProjection');
+const { BUYER_PROJECTION, buyerPriceInr, isBuyable } = require('../utils/buyerProjection');
 const { computeAmounts } = require('../utils/pricing');
 const { applyCoupon, listPublicCoupons } = require('../utils/coupons');
 const { sweepStaleCommerceState } = require('../utils/reservation');
@@ -39,7 +39,7 @@ exports.getCart = async (req, res) => {
       const artwork = byId.get(String(line.artwork));
       if (!artwork) continue;
 
-      const available = artwork.status === 'active';
+      const available = isBuyable(artwork);
       lines.push({
         artworkId: String(artwork._id),
         addedAt: line.addedAt,
@@ -51,7 +51,7 @@ exports.getCart = async (req, res) => {
             : artwork.status === 'sold'
               ? 'This artwork has already been sold'
               : 'No longer on sale',
-        priceUsd: inrToUsd(artwork.price, rate),
+        priceUsd: inrToUsd(buyerPriceInr(artwork), rate),
         title: artwork.title,
         artistName: artwork.artistName,
         category: artwork.category,
@@ -111,11 +111,11 @@ exports.addToCart = async (req, res) => {
       return res.status(400).json({ success: false, message: 'artworkId is required' });
     }
 
-    const artwork = await Artwork.findById(artworkId).select('status title');
+    const artwork = await Artwork.findById(artworkId).select('status title storefront.published');
     if (!artwork) {
       return res.status(404).json({ success: false, message: 'Artwork not found' });
     }
-    if (artwork.status !== 'active') {
+    if (!isBuyable(artwork)) {
       const message =
         artwork.status === 'reserved'
           ? 'This piece is on hold while another buyer completes checkout'

@@ -43,9 +43,12 @@ function usdToInr(usd, rate) {
 }
 
 /** Copy of an artwork object with `price` in dollars for the storefront. */
+/** Buyer view: Kalivo's selling price in dollars; the seller's price and storefront internals stay private. */
 function toBuyerArtwork(artwork, rate) {
   if (!artwork) return artwork;
-  return { ...artwork, price: inrToUsd(artwork.price, rate) };
+  const { buyerPriceInr } = require('./buyerProjection');
+  const { storefront, ...rest } = artwork;
+  return { ...rest, price: inrToUsd(buyerPriceInr(artwork), rate) };
 }
 
 module.exports = { getRate, inrToUsd, usdToInr, toBuyerArtwork };

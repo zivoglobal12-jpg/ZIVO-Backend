@@ -15,7 +15,8 @@ const BuyerNotification = require('../models/BuyerNotification');
 
 async function claimArtwork(artworkId, buyerId, until) {
   const won = await Artwork.findOneAndUpdate(
-    { _id: artworkId, status: 'active' },
+    // Only a published artwork can be bought.
+    { _id: artworkId, status: 'active', 'storefront.published': true },
     { $set: { status: 'reserved', reservedForBuyerId: buyerId, reservedUntil: until } },
     { returnDocument: 'after' }
   );

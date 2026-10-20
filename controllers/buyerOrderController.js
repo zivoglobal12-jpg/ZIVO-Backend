@@ -1,4 +1,5 @@
 const Artwork = require('../models/Artwork');
+const { buyerPriceInr, isBuyable } = require('../utils/buyerProjection');
 const { getRate, inrToUsd, usdToInr } = require('../utils/currency');
 const ArtworkOffer = require('../models/ArtworkOffer');
 const Buyer = require('../models/Buyer');
@@ -158,8 +159,8 @@ exports.checkout = async (req, res) => {
       const byId = new Map(cartArtworks.map((a) => [String(a._id), a]));
       for (const line of buyer.cart) {
         const artwork = byId.get(String(line.artwork));
-        if (artwork && artwork.status === 'active') {
-          planned.push({ artwork, priceUsd: inrToUsd(artwork.price, rate), priceInr: artwork.price });
+        if (isBuyable(artwork)) {
+          planned.push({ artwork, priceUsd: inrToUsd(buyerPriceInr(artwork), rate), priceInr: buyerPriceInr(artwork) });
         }
       }
     }
@@ -185,7 +186,7 @@ exports.checkout = async (req, res) => {
       claimed.push(entry);
     }
 
-    const listSubtotalUsd = claimed.reduce((sum, entry) => sum + inrToUsd(entry.artwork.price, rate), 0);
+    const listSubtotalUsd = claimed.reduce((sum, entry) => sum + inrToUsd(buyerPriceInr(entry.artwork), rate), 0);
     const negotiatedSubtotalUsd = claimed.reduce((sum, entry) => sum + Number(entry.priceUsd || 0), 0);
 
     // A coupon applies to cart purchases only; an accepted offer is already a
@@ -208,7 +209,7 @@ exports.checkout = async (req, res) => {
     const amounts = computeAmounts({
       // Priced on list figures so the invoice can show the negotiated saving as a
       // discount line; passing the already-discounted lines here would subtract it twice.
-      lines: claimed.map((entry) => ({ priceUsd: inrToUsd(entry.artwork.price, rate) })),
+      lines: claimed.map((entry) => ({ priceUsd: inrToUsd(buyerPriceInr(entry.artwork), rate) })),
       discountUsd: listSubtotalUsd - negotiatedSubtotalUsd + couponDiscountUsd,
     });
 

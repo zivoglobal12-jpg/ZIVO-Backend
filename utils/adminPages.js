@@ -17,28 +17,27 @@ const PAGES = [
   // Main
   { id: 'dashboard', label: 'Dashboard', group: 'Main', tabs: ['dashboard'], api: ['/api/admin/artworks', '/api/admin/sellers', '/api/reviewer-auth/all'] },
   { id: 'operations', label: 'Operations', group: 'Main', tabs: ['operations'], api: [] },
+  { id: 'products', label: 'Products', group: 'Main', tabs: ['products'], api: ['/api/admin/products'] },
 
-  // People
-  { id: 'sellers', label: 'Sellers', group: 'People', tabs: ['sellers', 'seller-details'], api: ['/api/admin/sellers', '/api/sellers', '/api/admin/artworks'] },
-  { id: 'seller-verification', label: 'Verification (KYC)', group: 'People', tabs: ['seller-verification'], api: ['/api/sellers', '/api/admin/sellers'] },
-  { id: 'reviewers', label: 'Reviewers', group: 'People', tabs: ['reviewers', 'reviewer-details', 'assign-reviewer'], api: ['/api/reviewer-auth/all', '/api/admin/reviewers', '/api/admin/assignments-history', '/api/admin/artworks'] },
-  { id: 'reviewer-appeals', label: 'Reviewer Appeals', group: 'People', tabs: ['reviewer-appeals'], api: ['/api/reviewer-auth/all', '/api/admin/reviewers'] },
+  // Seller
+  { id: 'sellers', label: 'Sellers', group: 'Seller', tabs: ['sellers', 'seller-details'], api: ['/api/admin/sellers', '/api/sellers', '/api/admin/artworks'] },
+  { id: 'seller-verification', label: 'Verification (KYC)', group: 'Seller', tabs: ['seller-verification'], api: ['/api/sellers', '/api/admin/sellers'] },
+  { id: 'reviewers', label: 'Reviewers', group: 'Reviewer', tabs: ['reviewers', 'reviewer-details', 'assign-reviewer'], api: ['/api/reviewer-auth/all', '/api/admin/reviewers', '/api/admin/assignments-history', '/api/admin/artworks'] },
+  { id: 'reviewer-appeals', label: 'Reviewer Appeals', group: 'Reviewer', tabs: ['reviewer-appeals'], api: ['/api/reviewer-auth/all', '/api/admin/reviewers'] },
 
-  // Seller programme / pickups / payouts
-  { id: 'seller-exhibitions', label: 'Exhibitions', group: 'Seller Programme', tabs: ['seller-exhibitions'], api: ['/api/admin/seller-ops'] },
-  { id: 'delivery-management', label: 'Delivery', group: 'Pickup & Seller Payouts', tabs: ['delivery-management'], api: ['/api/admin/delivery'] },
-  { id: 'product-verification', label: 'Product Verification', group: 'Pickup & Seller Payouts', tabs: ['product-verification'], api: ['/api/admin/product-verification'] },
-  { id: 'withdrawal-requests', label: 'Withdrawal Requests', group: 'Pickup & Seller Payouts', tabs: ['withdrawal-requests'], api: ['/api/admin/withdrawals'] },
+  { id: 'seller-exhibitions', label: 'Exhibitions', group: 'Seller', tabs: ['seller-exhibitions'], api: ['/api/admin/seller-ops'] },
+  { id: 'delivery-management', label: 'Delivery (Pickups)', group: 'Seller', tabs: ['delivery-management'], api: ['/api/admin/delivery'] },
+  { id: 'product-verification', label: 'Product Verification', group: 'Seller', tabs: ['product-verification'], api: ['/api/admin/product-verification'] },
+  { id: 'withdrawal-requests', label: 'Withdrawal Requests', group: 'Seller', tabs: ['withdrawal-requests'], api: ['/api/admin/withdrawals'] },
 
-  // Artworks
-  { id: 'artwork-gallery', label: 'Artwork Gallery', group: 'Artwork Management', tabs: ['artwork-gallery', 'artwork-details', 'artwork-review'], api: ['/api/admin/artworks', '/api/admin/assignments-history', '/api/reviewer-auth/all', '/api/metadata'] },
-  { id: 'artwork-table', label: 'Artwork Table', group: 'Artwork Management', tabs: ['artwork-table', 'artwork-details'], api: ['/api/admin/artworks', '/api/admin/assignments-history', '/api/reviewer-auth/all', '/api/metadata'] },
-  { id: 'reviews-dashboard', label: 'Reviews', group: 'Artwork Management', tabs: ['reviews-dashboard', 'review-details'], api: ['/api/admin/artworks', '/api/reviewer-auth/all'] },
+  // Where sellers and reviewers meet
+  { id: 'artwork-gallery', label: 'Artwork Gallery', group: 'SellerReviewerConnect', tabs: ['artwork-gallery', 'artwork-details', 'artwork-review'], api: ['/api/admin/artworks', '/api/admin/assignments-history', '/api/reviewer-auth/all', '/api/metadata'] },
+  { id: 'artwork-table', label: 'Artwork Table', group: 'SellerReviewerConnect', tabs: ['artwork-table', 'artwork-details'], api: ['/api/admin/artworks', '/api/admin/assignments-history', '/api/reviewer-auth/all', '/api/metadata'] },
+  { id: 'reviews-dashboard', label: 'Reviews', group: 'SellerReviewerConnect', tabs: ['reviews-dashboard', 'review-details'], api: ['/api/admin/artworks', '/api/reviewer-auth/all'] },
 
-  // Pricing & deals
-  { id: 'pricing-dashboard', label: 'Pricing Engine', group: 'Pricing & Deals', tabs: ['pricing-dashboard', 'artwork-price-eval'], api: ['/api/admin/artworks'] },
-  { id: 'offers', label: 'Artwork Offers', group: 'Pricing & Deals', tabs: ['offers', 'create-offer', 'offer-details'], api: ['/api/admin/artworks'] },
-  { id: 'negotiation-center', label: 'Negotiations', group: 'Pricing & Deals', tabs: ['negotiation-center'], api: ['/api/admin/artworks'] },
+  { id: 'pricing-dashboard', label: 'Pricing Engine', group: 'SellerReviewerConnect', tabs: ['pricing-dashboard', 'artwork-price-eval'], api: ['/api/admin/artworks'] },
+  { id: 'offers', label: 'Artwork Offers', group: 'SellerReviewerConnect', tabs: ['offers', 'create-offer', 'offer-details'], api: ['/api/admin/artworks'] },
+  { id: 'negotiation-center', label: 'Negotiations', group: 'SellerReviewerConnect', tabs: ['negotiation-center'], api: ['/api/admin/artworks'] },
 
   // Buyer
   { id: 'buyer-dashboard', label: 'Buyer Dashboard', group: 'Buyer', tabs: ['buyer-dashboard'], api: ['/api/admin/buyer/dashboard'] },

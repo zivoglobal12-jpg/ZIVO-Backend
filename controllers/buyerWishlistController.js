@@ -1,7 +1,7 @@
 const Artwork = require('../models/Artwork');
 const { getRate, toBuyerArtwork } = require('../utils/currency');
 const Buyer = require('../models/Buyer');
-const { BUYER_PROJECTION, VISIBLE_STATUSES } = require('../utils/buyerProjection');
+const { BUYER_PROJECTION, BUYER_VISIBLE } = require('../utils/buyerProjection');
 
 /**
  * @desc    Saved artworks
@@ -11,7 +11,7 @@ const { BUYER_PROJECTION, VISIBLE_STATUSES } = require('../utils/buyerProjection
 exports.getWishlist = async (req, res) => {
   try {
     const ids = req.buyer.savedArtworks;
-    const artworks = await Artwork.find({ _id: { $in: ids }, status: { $in: VISIBLE_STATUSES } })
+    const artworks = await Artwork.find({ _id: { $in: ids }, ...BUYER_VISIBLE })
       .select(BUYER_PROJECTION)
       .populate('sellerId', 'name avatar city state');
 
@@ -44,7 +44,7 @@ exports.addToWishlist = async (req, res) => {
       return res.status(400).json({ success: false, message: 'artworkId is required' });
     }
 
-    const artwork = await Artwork.findOne({ _id: artworkId, status: { $in: VISIBLE_STATUSES } }).select('_id');
+    const artwork = await Artwork.findOne({ _id: artworkId, ...BUYER_VISIBLE }).select('_id');
     if (!artwork) {
       return res.status(404).json({ success: false, message: 'Artwork is not available' });
     }

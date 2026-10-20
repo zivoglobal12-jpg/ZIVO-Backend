@@ -1,4 +1,5 @@
 const Artwork = require('../models/Artwork');
+const { buyerPriceInr } = require('../utils/buyerProjection');
 const { getRate, inrToUsd } = require('../utils/currency');
 const Buyer = require('../models/Buyer');
 const Order = require('../models/Order');
@@ -581,7 +582,7 @@ exports.listSoldArtworks = async (req, res) => {
     const [total, artworks] = await Promise.all([
       Artwork.countDocuments(filter),
       Artwork.find(filter)
-        .select('title artistName category price status imageUrl reservedForBuyerId reservedUntil')
+        .select('title artistName category price storefront status imageUrl reservedForBuyerId reservedUntil')
         .populate('reservedForBuyerId', 'name email')
         .sort({ updatedAt: -1 })
         .skip(skip)
@@ -597,7 +598,7 @@ exports.listSoldArtworks = async (req, res) => {
         artistName: artwork.artistName,
         category: artwork.category,
         // The buyer section of the panel works in dollars, like the storefront.
-        price: inrToUsd(artwork.price, rate),
+        price: inrToUsd(buyerPriceInr(artwork), rate),
         status: artwork.status,
         imageUrl: artwork.imageUrl,
         holder: artwork.reservedForBuyerId

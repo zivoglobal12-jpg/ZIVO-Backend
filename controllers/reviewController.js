@@ -135,6 +135,12 @@ exports.savePriceEvaluation = async (req, res) => {
     artwork.maxPrice = maxPrice || artwork.maxPrice;
     artwork.estimatedValue = estimatedValue || artwork.estimatedValue;
     artwork.priceReasoning = reasoning || artwork.priceReasoning;
+    artwork.negotiation.push({
+      by: 'ai',
+      action: 'valuation',
+      amount: Number(estimatedValue) || undefined,
+      note: `Valuation saved: ₹${Number(minPrice || 0).toLocaleString('en-IN')} – ₹${Number(maxPrice || 0).toLocaleString('en-IN')}${reasoning ? `. ${String(reasoning).slice(0, 300)}` : ''}`,
+    });
 
     // Optionally update status if it should progress
     // artwork.status = 'under_review'; 
@@ -167,6 +173,7 @@ exports.processReview = async (req, res) => {
       if (reviewerNotes) {
         artwork.reviewerNotes = reviewerNotes;
       }
+      artwork.negotiation.push({ by: 'reviewer', action: 'rejected', note: reviewerNotes || 'Rejected by the reviewer' });
       await artwork.save();
       return res.status(200).json({ message: 'Artwork rejected manually', status: 'rejected', artwork });
     }
@@ -174,6 +181,7 @@ exports.processReview = async (req, res) => {
     if (aiPrice !== undefined) {
       if (Number(aiPrice) === Number(artwork.price)) {
         artwork.status = 'active';
+        artwork.negotiation.push({ by: 'system', action: 'approved', amount: Number(artwork.price), note: 'AI price matched the asking price' });
         await artwork.save();
         return res.status(200).json({ message: 'Artwork approved automatically (price match)', status: 'active', artwork });
       } else {
@@ -182,6 +190,7 @@ exports.processReview = async (req, res) => {
         // Let's assume mismatch also means rejected, or leaves it under_review for manual rejection
         // I will set it to rejected to enforce the strict matching condition.
         artwork.status = 'rejected';
+        artwork.negotiation.push({ by: 'system', action: 'rejected', amount: Number(aiPrice), note: 'AI price did not match the asking price' });
         await artwork.save();
         return res.status(200).json({ message: 'Artwork rejected due to price mismatch', status: 'rejected', artwork });
       }
@@ -214,10 +223,12 @@ exports.submitOffer = async (req, res) => {
     if (numericOffer >= Number(artwork.price)) {
       artwork.status = 'active';
       artwork.price = numericOffer;
+      artwork.negotiation.push({ by: 'reviewer', action: 'approved', amount: numericOffer, note: reviewerNotes || 'Approved at the asking price' });
     } else {
       artwork.status = 'awaiting_seller_response';
       artwork.currentOffer = numericOffer;
       artwork.offerExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      artwork.negotiation.push({ by: 'reviewer', action: 'offer', amount: numericOffer, note: reviewerNotes || '' });
     }
 
     if (reviewerNotes) artwork.reviewerNotes = reviewerNotes;
@@ -250,11 +261,12 @@ exports.acceptCounterOffer = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Artwork not found' });
     }
 
-    // Reviewer accepted seller's counter offer: finalize the agreed price and mark active so it gets listed
+    // Reviewer accepted seller's counter offer: finalize the agreed price. It reaches buyers only after the admin publishes it.
     if (artwork.currentOffer) {
       artwork.price = artwork.currentOffer;
     }
     artwork.status = 'active';
+    artwork.negotiation.push({ by: 'reviewer', action: 'accepted', amount: Number(artwork.price), note: "Accepted the seller's counter offer" });
 
     await artwork.save();
 

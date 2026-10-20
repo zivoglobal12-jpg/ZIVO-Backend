@@ -1,4 +1,5 @@
 const Artwork = require('../models/Artwork');
+const { buyerPriceInr, isBuyable } = require('../utils/buyerProjection');
 const { getRate, inrToUsd } = require('../utils/currency');
 const ArtworkOffer = require('../models/ArtworkOffer');
 const Buyer = require('../models/Buyer');
@@ -67,12 +68,12 @@ exports.createOffer = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Your message must be 500 characters or fewer' });
     }
 
-    const artwork = await Artwork.findById(artworkId).select('title artistName price status imageUrl');
-    const askingUsd = artwork ? inrToUsd(artwork.price, await getRate()) : 0;
+    const artwork = await Artwork.findById(artworkId).select('title artistName price status imageUrl storefront');
+    const askingUsd = artwork ? inrToUsd(buyerPriceInr(artwork), await getRate()) : 0;
     if (!artwork) {
       return res.status(404).json({ success: false, message: 'Artwork not found' });
     }
-    if (artwork.status !== 'active') {
+    if (!isBuyable(artwork)) {
       return res.status(409).json({
         success: false,
         message:
@@ -337,14 +338,14 @@ exports.adminCounter = async (req, res) => {
     }
 
     const counterAmountUsd = Number(req.body.counterAmountUsd);
-    const artwork = await Artwork.findById(offer.artworkId).select('title price status artistName');
-    if (!artwork || artwork.status !== 'active') {
+    const artwork = await Artwork.findById(offer.artworkId).select('title price status artistName storefront');
+    if (!isBuyable(artwork)) {
       return res.status(409).json({ success: false, message: 'The artwork is no longer on sale' });
     }
     if (!Number.isFinite(counterAmountUsd) || counterAmountUsd <= 0) {
       return res.status(400).json({ success: false, message: 'counterAmountUsd must be a positive number' });
     }
-    if (counterAmountUsd > inrToUsd(artwork.price, await getRate())) {
+    if (counterAmountUsd > inrToUsd(buyerPriceInr(artwork), await getRate())) {
       return res.status(400).json({ success: false, message: 'A counter-offer cannot exceed the asking price' });
     }
     if (counterAmountUsd <= offer.amountUsd) {

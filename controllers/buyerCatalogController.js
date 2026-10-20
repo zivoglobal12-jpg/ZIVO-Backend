@@ -3,12 +3,12 @@ const { getRate, inrToUsd, usdToInr, toBuyerArtwork } = require('../utils/curren
 const ArtworkView = require('../models/ArtworkView');
 const ArtworkOffer = require('../models/ArtworkOffer');
 const { sweepStaleCommerceState } = require('../utils/reservation');
-const { BUYER_PROJECTION, VISIBLE_STATUSES } = require('../utils/buyerProjection');
+const { BUYER_PROJECTION, BUYER_VISIBLE, BUYER_PRICE_FIELD, PUBLISHED } = require('../utils/buyerProjection');
 
 const SORTS = {
   recent: { createdAt: -1 },
-  price_asc: { price: 1, createdAt: -1 },
-  price_desc: { price: -1, createdAt: -1 },
+  price_asc: { [BUYER_PRICE_FIELD]: 1, createdAt: -1 },
+  price_desc: { [BUYER_PRICE_FIELD]: -1, createdAt: -1 },
   artist: { artistName: 1, createdAt: -1 },
 };
 
@@ -17,7 +17,7 @@ function escapeRegex(value) {
 }
 
 function buildFilter(query, rate) {
-  const filter = { status: { $in: VISIBLE_STATUSES } };
+  const filter = { ...BUYER_VISIBLE };
 
   const search = (query.search || query.q || '').trim();
   if (search) {
@@ -52,10 +52,10 @@ function buildFilter(query, rate) {
   const minPrice = Number(query.minPrice);
   const maxPrice = Number(query.maxPrice);
   if (Number.isFinite(minPrice) && query.minPrice !== undefined && query.minPrice !== '') {
-    filter.price = { ...filter.price, $gte: usdToInr(minPrice, rate) };
+    filter[BUYER_PRICE_FIELD] = { ...filter[BUYER_PRICE_FIELD], $gte: usdToInr(minPrice, rate) };
   }
   if (Number.isFinite(maxPrice) && query.maxPrice !== undefined && query.maxPrice !== '') {
-    filter.price = { ...filter.price, $lte: usdToInr(maxPrice, rate) };
+    filter[BUYER_PRICE_FIELD] = { ...filter[BUYER_PRICE_FIELD], $lte: usdToInr(maxPrice, rate) };
   }
 
   return filter;
@@ -129,7 +129,7 @@ exports.getArtwork = async (req, res) => {
   try {
     await sweepStaleCommerceState();
 
-    const artwork = await Artwork.findOne({ _id: req.params.id, status: { $in: VISIBLE_STATUSES } })
+    const artwork = await Artwork.findOne({ _id: req.params.id, ...BUYER_VISIBLE })
       .select(`${BUYER_PROJECTION} _id reservedForBuyerId reservedUntil`)
       .populate('sellerId', 'name avatar city state');
 
@@ -196,7 +196,7 @@ exports.getArtwork = async (req, res) => {
 exports.listArtists = async (req, res) => {
   try {
     const artists = await Artwork.aggregate([
-      { $match: { status: { $in: VISIBLE_STATUSES } } },
+      { $match: BUYER_VISIBLE },
       {
         $group: {
           _id: '$artistName',
@@ -204,7 +204,7 @@ exports.listArtists = async (req, res) => {
           artworkCount: { $sum: 1 },
           featuredImage: { $first: '$imageUrl' },
           categories: { $addToSet: '$category' },
-          lowestPrice: { $min: '$price' },
+          lowestPrice: { $min: '$storefront.priceInr' },
           latestAt: { $max: '$createdAt' },
         },
       },
@@ -230,7 +230,7 @@ exports.listArtists = async (req, res) => {
  */
 exports.listFacets = async (req, res) => {
   try {
-    const match = { status: { $in: ['active', 'reserved'] } };
+    const match = { status: { $in: ['active', 'reserved'] }, ...PUBLISHED };
     const [categories, mediums, years, priceRange] = await Promise.all([
       Artwork.aggregate([
         { $match: match },
@@ -239,7 +239,7 @@ exports.listFacets = async (req, res) => {
       ]),
       Artwork.aggregate([{ $match: match }, { $group: { _id: '$medium', count: { $sum: 1 } } }, { $sort: { count: -1 } }]),
       Artwork.aggregate([{ $match: match }, { $group: { _id: '$year', count: { $sum: 1 } } }, { $sort: { _id: -1 } }]),
-      Artwork.aggregate([{ $match: match }, { $group: { _id: null, min: { $min: '$price' }, max: { $max: '$price' } } }]),
+      Artwork.aggregate([{ $match: match }, { $group: { _id: null, min: { $min: '$storefront.priceInr' }, max: { $max: '$storefront.priceInr' } } }]),
     ]);
 
     const rate = await getRate();
