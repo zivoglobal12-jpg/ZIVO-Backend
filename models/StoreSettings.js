@@ -20,6 +20,15 @@ const storeSettingsSchema = new mongoose.Schema(
     /** USD → INR rate for Razorpay charges; null uses USD_TO_INR_RATE from the environment. */
     usdToInrRate: { type: Number, default: null, min: 0 },
     /**
+     * 'live': the market rate, refreshed hourly from a public feed (default).
+     * 'manual': always use usdToInrRate above.
+     * In live mode usdToInrRate is the fallback when the feed is unreachable.
+     */
+    rateMode: { type: String, enum: ['live', 'manual'], default: 'live' },
+    liveUsdToInrRate: { type: Number, default: null },
+    liveRateUpdatedAt: { type: Date, default: null },
+    liveRateSource: { type: String, default: '' },
+    /**
      * Largest single online payment the Razorpay account accepts, in rupees.
      * Checkout refuses above it before calling Razorpay; 0 means no pre-check.
      */

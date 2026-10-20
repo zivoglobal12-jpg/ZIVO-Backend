@@ -6,9 +6,10 @@ const { getUsdToInrRate } = require('./storeSettings');
  *   Artwork.price is stored in RUPEES — it is what the seller types in the
  *   seller app, and what their wallet is paid from.
  *   The buyer storefront shows and charges in DOLLARS, converted here at the
- *   USD → INR rate from Store Settings (falling back to USD_TO_INR_RATE).
+ *   USD → INR rate from utils/storeSettings (the live market rate by default,
+ *   or the admin's fixed rate in manual mode).
  *
- * Buyer-facing prices are rounded to whole dollars. Orders keep both figures:
+ * Buyer-facing prices are exact to the cent. Orders keep both figures:
  * `priceUsd` (what the buyer was quoted) and `priceInr` (what the seller earns),
  * so a later rate change never alters a past sale on either side.
  */
@@ -30,11 +31,11 @@ async function getRate() {
   return rate;
 }
 
-/** Seller's rupee price → the whole-dollar price buyers see (never below $1 for a priced work). */
+/** Rupees → the exact dollar price buyers see, to the cent (never below $0.01 for a priced work). */
 function inrToUsd(inr, rate) {
   const value = Number(inr) || 0;
   if (value <= 0) return 0;
-  return Math.max(Math.round(value / rate), 1);
+  return Math.max(Math.round((value / rate) * 100) / 100, 0.01);
 }
 
 /** A dollar amount (an offer, a counter) → rupees, for the seller's side. */

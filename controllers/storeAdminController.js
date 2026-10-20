@@ -6,7 +6,7 @@ const NewsletterSubscriber = require('../models/NewsletterSubscriber');
 const ContactMessage = require('../models/ContactMessage');
 const StoreSettings = require('../models/StoreSettings');
 const { ensureSeeded, listPublicCoupons, normaliseCode, usageByCode } = require('../utils/coupons');
-const { getStoreSettings, invalidate } = require('../utils/storeSettings');
+const { getStoreSettings, invalidate, getRateInfo, refreshLiveRate } = require('../utils/storeSettings');
 const { readContent } = require('./storefrontContentController');
 
 /**
@@ -188,10 +188,17 @@ exports.deleteCoupon = async (req, res) => {
 
 // --------------------------------------------------------------- Settings ---
 
-function serializeSettings(doc) {
+function serializeSettings(doc, rateInfo = null) {
   const envRate = Number(process.env.USD_TO_INR_RATE);
   return {
     usdToInrRate: doc.usdToInrRate || null,
+    rateMode: doc.rateMode === 'manual' ? 'manual' : 'live',
+    liveUsdToInrRate: doc.liveUsdToInrRate || null,
+    liveRateUpdatedAt: doc.liveRateUpdatedAt || null,
+    liveRateSource: doc.liveRateSource || '',
+    // The rate prices and checkout are using right now, and where it came from.
+    effectiveRate: rateInfo ? rateInfo.rate : null,
+    effectiveRateSource: rateInfo ? rateInfo.source : '',
     envUsdToInrRate: Number.isFinite(envRate) && envRate > 0 ? envRate : null,
     paymentLimitInr: doc.paymentLimitInr || 0,
     sellerCommissionPercent: doc.sellerCommissionPercent || 0,
@@ -213,7 +220,8 @@ function serializeSettings(doc) {
 exports.getSettings = async (req, res) => {
   try {
     invalidate();
-    res.json({ success: true, data: serializeSettings(await getStoreSettings()) });
+    const rateInfo = await getRateInfo().catch(() => null);
+    res.json({ success: true, data: serializeSettings(await getStoreSettings(), rateInfo) });
   } catch (error) {
     console.error('Error loading store settings:', error);
     res.status(500).json({ success: false, message: 'Failed to load store settings' });
@@ -231,6 +239,12 @@ exports.updateSettings = async (req, res) => {
         return res.status(400).json({ success: false, message: 'Enter a USD → INR rate between 0 and 1000' });
       }
       update.usdToInrRate = rate;
+    }
+    if (req.body.rateMode !== undefined) {
+      if (!['live', 'manual'].includes(req.body.rateMode)) {
+        return res.status(400).json({ success: false, message: 'Rate mode must be live or manual' });
+      }
+      update.rateMode = req.body.rateMode;
     }
     if (req.body.paymentLimitInr !== undefined) {
       const limit = Number(req.body.paymentLimitInr) || 0;
@@ -260,10 +274,28 @@ exports.updateSettings = async (req, res) => {
 
     const doc = await StoreSettings.findOneAndUpdate({ key: 'store' }, { $set: update }, { upsert: true, returnDocument: 'after' });
     invalidate();
-    res.json({ success: true, message: 'Store settings saved', data: serializeSettings(doc.toObject()) });
+    const rateInfo = await getRateInfo().catch(() => null);
+    const fresh = await getStoreSettings();
+    res.json({ success: true, message: 'Store settings saved', data: serializeSettings(fresh || doc.toObject(), rateInfo) });
   } catch (error) {
     console.error('Error saving store settings:', error);
     res.status(500).json({ success: false, message: 'Failed to save store settings' });
+  }
+};
+
+/** @route POST /api/admin/buyer/settings/refresh-rate — fetch the market USD → INR rate now. */
+exports.refreshRate = async (req, res) => {
+  try {
+    const live = await refreshLiveRate();
+    const rateInfo = await getRateInfo();
+    res.json({
+      success: true,
+      message: `Live rate updated: 1 USD = ₹${live.rate} (${live.source})`,
+      data: serializeSettings(await getStoreSettings(), rateInfo),
+    });
+  } catch (error) {
+    console.error('Error refreshing the live rate:', error.message);
+    res.status(502).json({ success: false, message: 'The live exchange rate could not be fetched right now. Try again shortly.' });
   }
 };
 

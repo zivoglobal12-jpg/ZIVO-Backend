@@ -18,6 +18,7 @@ router.put('/coupons/:id', store.updateCoupon);
 router.delete('/coupons/:id', store.deleteCoupon);
 router.get('/settings', store.getSettings);
 router.put('/settings', store.updateSettings);
+router.post('/settings/refresh-rate', store.refreshRate);
 router.get('/content', content.getAdminContent);
 router.put('/content/:section', content.updateSection);
 router.post('/uploads', content.uploadImage);

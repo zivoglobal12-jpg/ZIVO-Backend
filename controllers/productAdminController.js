@@ -3,7 +3,8 @@ const Artwork = require('../models/Artwork');
 const DeliveryTask = require('../models/DeliveryTask');
 const ProductPhysicalReview = require('../models/ProductPhysicalReview');
 const AuditLog = require('../models/AuditLog');
-const { getRate, inrToUsd } = require('../utils/currency');
+const { inrToUsd } = require('../utils/currency');
+const { getRateInfo } = require('../utils/storeSettings');
 const { kycSummary } = require('../utils/aadhaar');
 
 /**
@@ -132,7 +133,7 @@ exports.listProducts = async (req, res) => {
       filter.$and = [...(filter.$or ? [{ $or: filter.$or }] : []), { $or: searchOr }];
       delete filter.$or;
     }
-    const [rows, total, rate] = await Promise.all([
+    const [rows, total, rateInfo] = await Promise.all([
       Artwork.find(filter)
         .sort({ updatedAt: -1 })
         .skip((page - 1) * limit)
@@ -142,13 +143,15 @@ exports.listProducts = async (req, res) => {
         .populate('reviewerId', 'name')
         .lean(),
       Artwork.countDocuments(filter),
-      getRate(),
+      getRateInfo(),
     ]);
+    const rate = rateInfo.rate;
     res.json({
       success: true,
       data: rows.map((a) => summary(a, rate)),
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
       rate,
+      rateInfo,
     });
   } catch (error) {
     console.error('[products-list]', error);
@@ -166,13 +169,14 @@ exports.getProduct = async (req, res) => {
       .lean();
     if (!a) return fail(res, 404, 'Product not found');
 
-    const [rate, task, physical, history] = await Promise.all([
-      getRate(),
+    const [rateInfo, task, physical, history] = await Promise.all([
+      getRateInfo(),
       DeliveryTask.findOne({ artworkId: a._id }).sort({ createdAt: -1 }).select('taskNumber status pickedUpAt deliveredAt').lean(),
       ProductPhysicalReview.findOne({ artworkId: a._id }).sort({ createdAt: -1 }).select('status decidedAt rejectionReason amountPaise').lean(),
       AuditLog.find({ entityType: 'Artwork', entityId: String(a._id) }).sort({ createdAt: -1 }).limit(30).lean(),
     ]);
 
+    const rate = rateInfo.rate;
     const seller = a.sellerId && typeof a.sellerId === 'object' ? a.sellerId : null;
     const kyc = seller ? kycSummary(seller) : null;
 
@@ -200,6 +204,9 @@ exports.getProduct = async (req, res) => {
           currentOfferInr: a.currentOffer || 0,
           counterOfferCount: a.counterOfferCount || 0,
           usdToInrRate: rate,
+          rateMode: rateInfo.mode,
+          rateSource: rateInfo.source,
+          rateUpdatedAt: rateInfo.updatedAt,
         },
         reviewerNotes: a.reviewerNotes || '',
         negotiation: a.negotiation || [],
