@@ -16,11 +16,31 @@ const adminSchema = new mongoose.Schema({
     required: true,
   },
   // superadmin: the whole SELL panel. buyer_admin: a sub-admin limited to the
-  // buyer storefront (orders, returns, coupons, site pages); see authMiddleware.
+  // buyer storefront (orders, returns, coupons, site pages). employee: only the
+  // pages in `permissions`, assigned by the main admin; see authMiddleware.
   role: {
     type: String,
-    enum: ['superadmin', 'buyer_admin'],
+    enum: ['superadmin', 'buyer_admin', 'employee'],
     default: 'superadmin',
+  },
+  /** Employee only: page ids from utils/adminPages. */
+  permissions: {
+    type: [String],
+    default: [],
+  },
+  mobile: {
+    type: String,
+    default: '',
+  },
+  /** When the employee's email was confirmed by OTP at creation. */
+  emailVerifiedAt: {
+    type: Date,
+    default: null,
+  },
+  createdBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Admin',
+    default: null,
   },
   isActive: {
     type: Boolean,

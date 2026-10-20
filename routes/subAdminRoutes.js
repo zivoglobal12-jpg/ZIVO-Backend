@@ -1,9 +1,9 @@
 const express = require('express');
 const router = express.Router();
-const { protect, requireSuperadmin } = require('../middleware/authMiddleware');
+const { protect, requireOwner } = require('../middleware/authMiddleware');
 const subAdmins = require('../controllers/subAdminController');
 
-router.use(protect, requireSuperadmin);
+router.use(protect, requireOwner);
 
 router.get('/', subAdmins.listSubAdmins);
 router.post('/', subAdmins.createSubAdmin);

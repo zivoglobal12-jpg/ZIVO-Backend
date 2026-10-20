@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const Admin = require('../models/Admin');
+const { apiAreasFor } = require('../utils/adminPages');
 
 /**
  * API areas a buyer_admin (the storefront sub-admin) may reach. Matched on whole
@@ -18,9 +19,11 @@ function withinArea(path, area) {
 }
 
 function canReach(admin, originalUrl) {
-  if (admin.role !== 'buyer_admin') return true;
   const path = String(originalUrl || '').split('?')[0];
-  return BUYER_ADMIN_AREAS.some((area) => withinArea(path, area));
+  if (admin.role === 'buyer_admin') return BUYER_ADMIN_AREAS.some((area) => withinArea(path, area));
+  // An employee reaches only the APIs of the pages the main admin gave them.
+  if (admin.role === 'employee') return apiAreasFor(admin.permissions).some((area) => withinArea(path, area));
+  return true;
 }
 
 const protect = async (req, res, next) => {
@@ -42,16 +45,31 @@ const protect = async (req, res, next) => {
     return res.status(401).json({ success: false, message: 'This admin account is no longer active' });
   }
   if (!canReach(admin, req.originalUrl)) {
-    return res.status(403).json({ success: false, message: 'Buyer admins can only manage the buyer storefront' });
+    return res.status(403).json({
+      success: false,
+      message: admin.role === 'employee' ? 'You do not have access to this page. Ask the main admin.' : 'Buyer admins can only manage the buyer storefront',
+    });
   }
 
   req.admin = admin;
   next();
 };
 
-/** For routes only the full admin may use, such as managing sub-admin accounts. */
+/**
+ * Keeps the buyer sub-admin out of main-panel areas. Employees pass when
+ * `protect` already allowed the path (it is one of their pages).
+ */
 const requireSuperadmin = (req, res, next) => {
   if (req.admin?.role === 'buyer_admin') {
+    return res.status(403).json({ success: false, message: 'Only the main admin can do this' });
+  }
+  next();
+};
+
+/** Only the main (owner) admin: managing employees and buyer admins. */
+const requireOwner = (req, res, next) => {
+  const role = req.admin?.role || 'superadmin';
+  if (role !== 'superadmin') {
     return res.status(403).json({ success: false, message: 'Only the main admin can do this' });
   }
   next();
@@ -184,4 +202,4 @@ const protectDelivery = async (req, res, next) => {
   }
 };
 
-module.exports = { protect, requireSuperadmin, protectSeller, protectReviewer, protectBuyer, optionalBuyer, protectDelivery };
+module.exports = { protect, requireSuperadmin, requireOwner, protectSeller, protectReviewer, protectBuyer, optionalBuyer, protectDelivery };

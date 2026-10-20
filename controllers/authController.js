@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const Admin = require('../models/Admin');
+const { accessFor } = require('./employeeController');
 
 const generateToken = (id) => {
   return jwt.sign({ id }, process.env.JWT_SECRET, {
@@ -33,6 +34,10 @@ const authAdmin = async (req, res) => {
     }
     // A buyer admin signs in through the Buyer login page only. The main admin
     // may use either page; the buyer page simply opens their buyer workspace.
+    // Employees use the main admin login and see only their assigned pages.
+    if (portal === 'buyer' && admin.role === 'employee') {
+      return res.status(403).json({ success: false, message: 'Employees sign in on the main admin login.' });
+    }
     if (portal === 'main' && admin.role === 'buyer_admin') {
       return res.status(403).json({
         success: false,
@@ -52,7 +57,8 @@ const authAdmin = async (req, res) => {
         name: admin.name,
         email: admin.email,
         role: admin.role,
-        avatarUrl: admin.avatarUrl
+        avatarUrl: admin.avatarUrl,
+        ...accessFor(admin),
       }
     });
   } catch (error) {
@@ -75,7 +81,8 @@ const getAdminProfile = async (req, res) => {
           name: admin.name,
           email: admin.email,
           role: admin.role,
-          avatarUrl: admin.avatarUrl
+          avatarUrl: admin.avatarUrl,
+          ...accessFor(admin),
         }
       });
     } else {
