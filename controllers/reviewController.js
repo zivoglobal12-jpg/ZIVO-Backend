@@ -1,6 +1,28 @@
 const Artwork = require('../models/Artwork');
 const { GoogleGenAI } = require('@google/genai');
 
+/**
+ * Keep the reviewer's five-step report (authenticity, pricing, recommendation,
+ * offer) on the artwork. Plain data only, capped in size.
+ */
+function mergeReviewReport(artwork, report) {
+  if (!report || typeof report !== 'object' || Array.isArray(report)) return;
+  let json;
+  try {
+    json = JSON.stringify(report);
+  } catch {
+    return;
+  }
+  if (json.length > 20000) return;
+  const clean = JSON.parse(json);
+  const SECTIONS = ['authenticity', 'pricing', 'recommendation', 'offer', 'rejection'];
+  const next = { ...(artwork.reviewReport || {}) };
+  for (const key of SECTIONS) if (clean[key] && typeof clean[key] === 'object') next[key] = clean[key];
+  next.updatedAt = new Date();
+  artwork.reviewReport = next;
+  artwork.markModified('reviewReport');
+}
+
 // Function to handle AI price evaluation
 exports.evaluatePrice = async (req, res) => {
   let artwork = null;
@@ -157,7 +179,7 @@ exports.savePriceEvaluation = async (req, res) => {
 // Function to process a review with AI price and manual rejection
 exports.processReview = async (req, res) => {
   try {
-    const { artworkId, aiPrice, manualReject, reviewerNotes } = req.body;
+    const { artworkId, aiPrice, manualReject, reviewerNotes, reviewReport } = req.body;
 
     if (!artworkId) {
       return res.status(400).json({ message: 'Artwork ID is required' });
@@ -167,6 +189,8 @@ exports.processReview = async (req, res) => {
     if (!artwork) {
       return res.status(404).json({ message: 'Artwork not found' });
     }
+
+    mergeReviewReport(artwork, reviewReport);
 
     if (manualReject) {
       artwork.status = 'rejected';
@@ -206,7 +230,7 @@ exports.processReview = async (req, res) => {
 // Function to submit an offer to the seller
 exports.submitOffer = async (req, res) => {
   try {
-    const { artworkId, offerAmount, reviewerNotes } = req.body;
+    const { artworkId, offerAmount, reviewerNotes, reviewReport } = req.body;
 
     if (!artworkId || !offerAmount) {
       return res.status(400).json({ success: false, message: 'Artwork ID and offer amount are required' });
@@ -218,6 +242,7 @@ exports.submitOffer = async (req, res) => {
     }
 
     const numericOffer = Number(offerAmount);
+    mergeReviewReport(artwork, reviewReport);
 
     // If reviewer approves at or above asking price, directly activate and list
     if (numericOffer >= Number(artwork.price)) {

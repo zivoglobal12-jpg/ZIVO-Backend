@@ -25,6 +25,9 @@ function serializeRequest(r, seller) {
     sellerRemarks: r.sellerRemarks,
     adminRemarks: r.adminRemarks,
     paymentReference: r.paymentReference,
+    payout: r.payout?.payoutId
+      ? { provider: r.payout.provider, payoutId: r.payout.payoutId, status: r.payout.status, utr: r.payout.utr || '', mode: r.payout.mode, failureReason: r.payout.failureReason || '', initiatedAt: r.payout.initiatedAt, lastSyncedAt: r.payout.lastSyncedAt }
+      : null,
     failureReason: r.failureReason,
     expectedBy: r.expectedBy,
     history: r.history || [],

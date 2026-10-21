@@ -7,7 +7,8 @@ const ProductPhysicalReview = require('../models/ProductPhysicalReview');
 const SellerNotification = require('../models/SellerNotification');
 const { getStoreSettings } = require('./storeSettings');
 const { rupeesToPaise, percentOf, paiseToRupees } = require('./money');
-const { WalletError, newId, withTransaction, applyMovement, audit } = require('./walletService');
+const { WalletError, newId, withTransaction, audit } = require('./walletService');
+const { lockCredit, releaseCredit, reverseCredit } = require('./sellerCredit');
 
 /**
  * Kalivo buying an artwork from its seller:
@@ -302,28 +303,21 @@ async function confirmPickup(taskId, actor) {
 
       const artwork = await Artwork.findById(t.artworkId).session(session);
       if (!artwork) throw fail('Artwork not found', 404);
-      const grossPaise = rupeesToPaise(artwork.price);
-      if (!Number.isSafeInteger(grossPaise) || grossPaise <= 0) throw fail('The artwork has no valid accepted price', 409);
-      const creditPaise = grossPaise - percentOf(grossPaise, commissionPercent);
+      // The credit may already be locked because the artwork was listed first.
+      const { amountPaise: creditPaise } = await lockCredit(session, artwork, {
+        via: 'pickup',
+        commissionPercent,
+        actorType: actorFields(actor).actorType,
+        actorId: actorFields(actor).actorId,
+        taskId: t._id,
+        remarks: `Pickup ${t.taskNumber}: ${t.artworkSnapshot.title} (${commissionPercent}% commission)`,
+      });
 
       pushHistory(t, 'picked_up', actor, 'Collected from the seller');
       t.status = 'picked_up';
       t.pickedUpAt = new Date();
       t.creditPaise = creditPaise;
-      t.commissionPercent = commissionPercent;
-
-      if (creditPaise > 0) {
-        await applyMovement(session, {
-          sellerId: t.sellerId,
-          type: 'product_credit_locked',
-          amountPaise: creditPaise,
-          idempotencyKey: `pickup-lock:${t._id}`,
-          refs: { artworkId: t.artworkId, taskId: t._id },
-          remarks: `Pickup ${t.taskNumber}: ${t.artworkSnapshot.title} (${commissionPercent}% commission)`,
-          actorType: actorFields(actor).actorType,
-          actorId: actorFields(actor).actorId,
-        });
-      }
+      t.commissionPercent = artwork.sellerCredit?.commissionPercent ?? commissionPercent;
       artwork.acquisition.status = 'picked_up';
       artwork.acquisition.updatedAt = new Date();
       await artwork.save({ session });
@@ -459,23 +453,20 @@ async function approveReview(reviewId, actor, body = {}) {
       r.reviewerId = mongoose.isValidObjectId(actor?.id) ? actor.id : null;
       r.reviewerEmail = actor?.name || '';
       r.decidedAt = new Date();
-      if (r.amountPaise > 0) {
-        await applyMovement(session, {
-          sellerId: r.sellerId,
-          type: 'product_credit_released',
-          amountPaise: r.amountPaise,
-          idempotencyKey: `review-release:${r._id}`,
-          refs: { artworkId: r.artworkId, taskId: r.taskId, reviewId: r._id },
-          remarks: r.decisionNote || 'Approved at physical inspection',
+      // Release the credit unless an unlock appeal already did.
+      const artwork = await Artwork.findById(r.artworkId).session(session);
+      if (artwork) {
+        await releaseCredit(session, artwork, {
+          via: 'inspection',
           actorType: 'admin',
           actorId: String(actor?.id || ''),
+          remarks: r.decisionNote || 'Approved at physical inspection',
+          refs: { taskId: r.taskId, reviewId: r._id },
         });
+        artwork.acquisition.status = 'approved';
+        artwork.acquisition.updatedAt = new Date();
+        await artwork.save({ session });
       }
-      await Artwork.updateOne(
-        { _id: r.artworkId },
-        { $set: { 'acquisition.status': 'approved', 'acquisition.updatedAt': new Date() } },
-        { session }
-      );
     },
     'approve'
   );
@@ -509,21 +500,19 @@ async function rejectReview(reviewId, actor, body = {}) {
       r.reviewerId = mongoose.isValidObjectId(actor?.id) ? actor.id : null;
       r.reviewerEmail = actor?.name || '';
       r.decidedAt = new Date();
-      if (r.amountPaise > 0) {
-        await applyMovement(session, {
-          sellerId: r.sellerId,
-          type: 'product_credit_reversed',
-          amountPaise: r.amountPaise,
-          idempotencyKey: `review-reverse:${r._id}`,
-          refs: { artworkId: r.artworkId, taskId: r.taskId, reviewId: r._id },
-          remarks: `Rejected at inspection: ${reason}`,
-          actorType: 'admin',
-          actorId: String(actor?.id || ''),
-        });
-      }
       // Take it off the storefront unless a buyer has already got it.
       const artwork = await Artwork.findById(r.artworkId).session(session);
       if (artwork) {
+        const { alreadyReleased } = await reverseCredit(session, artwork, {
+          actorType: 'admin',
+          actorId: String(actor?.id || ''),
+          remarks: `Rejected at inspection: ${reason}`,
+          refs: { taskId: r.taskId, reviewId: r._id },
+        });
+        if (alreadyReleased) {
+          r.decisionNote = `${r.decisionNote ? r.decisionNote + ' ' : ''}Note: the seller's credit had already been unlocked; recover it with an adjustment if needed.`;
+        }
+        if (artwork.storefront?.published && artwork.status === 'active') artwork.set('storefront.published', false);
         artwork.acquisition.status = 'rejected';
         artwork.acquisition.updatedAt = new Date();
         if (artwork.status === 'active') {

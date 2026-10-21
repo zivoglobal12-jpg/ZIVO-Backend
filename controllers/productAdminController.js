@@ -4,8 +4,12 @@ const DeliveryTask = require('../models/DeliveryTask');
 const ProductPhysicalReview = require('../models/ProductPhysicalReview');
 const AuditLog = require('../models/AuditLog');
 const { inrToUsd } = require('../utils/currency');
-const { getRateInfo } = require('../utils/storeSettings');
+const { getRateInfo, getStoreSettings } = require('../utils/storeSettings');
 const { kycSummary } = require('../utils/aadhaar');
+const { withTransaction } = require('../utils/walletService');
+const { lockCredit } = require('../utils/sellerCredit');
+const SellerNotification = require('../models/SellerNotification');
+const PayoutAppeal = require('../models/PayoutAppeal');
 
 /**
  * Admin → Products. Every artwork a reviewer has finished with lands here; the
@@ -169,11 +173,12 @@ exports.getProduct = async (req, res) => {
       .lean();
     if (!a) return fail(res, 404, 'Product not found');
 
-    const [rateInfo, task, physical, history] = await Promise.all([
+    const [rateInfo, task, physical, history, appeal] = await Promise.all([
       getRateInfo(),
       DeliveryTask.findOne({ artworkId: a._id }).sort({ createdAt: -1 }).select('taskNumber status pickedUpAt deliveredAt').lean(),
       ProductPhysicalReview.findOne({ artworkId: a._id }).sort({ createdAt: -1 }).select('status decidedAt rejectionReason amountPaise').lean(),
       AuditLog.find({ entityType: 'Artwork', entityId: String(a._id) }).sort({ createdAt: -1 }).limit(30).lean(),
+      PayoutAppeal.findOne({ artworkId: a._id }).select('appealNumber status createdAt decidedAt adminRemarks').lean(),
     ]);
 
     const rate = rateInfo.rate;
@@ -209,6 +214,29 @@ exports.getProduct = async (req, res) => {
           rateUpdatedAt: rateInfo.updatedAt,
         },
         reviewerNotes: a.reviewerNotes || '',
+        // Upload wizard as the seller sent it (steps 4–5 values are later overwritten by review).
+        sellerSubmission: {
+          askingPriceInr: a.sellerSubmission?.askingPriceInr ?? null,
+          estimatedValueInr: a.sellerSubmission?.estimatedValueInr ?? null,
+          minPriceInr: a.sellerSubmission?.minPriceInr ?? null,
+          location: a.sellerSubmission?.location ?? a.location ?? '',
+          locationType: a.sellerSubmission?.locationType ?? a.locationType ?? '',
+          submittedAt: a.sellerSubmission?.submittedAt ?? a.createdAt,
+        },
+        reviewReport: a.reviewReport || null,
+        sellerCredit: a.sellerCredit?.status
+          ? {
+              status: a.sellerCredit.status,
+              amountInr: (a.sellerCredit.amountPaise || 0) / 100,
+              commissionPercent: a.sellerCredit.commissionPercent || 0,
+              lockedVia: a.sellerCredit.lockedVia,
+              lockedAt: a.sellerCredit.lockedAt,
+              releasedAt: a.sellerCredit.releasedAt || null,
+            }
+          : null,
+        payoutAppeal: appeal
+          ? { id: String(appeal._id), appealNumber: appeal.appealNumber, status: appeal.status, createdAt: appeal.createdAt, decidedAt: appeal.decidedAt, adminRemarks: appeal.adminRemarks }
+          : null,
         negotiation: a.negotiation || [],
         sellerDetail: seller
           ? {
@@ -323,13 +351,42 @@ exports.publish = async (req, res) => {
     if (!purchased(a)) return fail(res, 409, 'Purchase the artwork before publishing it');
     if (!(Number(a.storefront?.priceInr) > 0)) return fail(res, 400, 'Set the selling price before publishing');
     if (a.storefront?.published) return fail(res, 409, 'Already on the storefront');
-    a.set('storefront.published', true);
-    a.set('storefront.publishedAt', new Date());
-    a.set('storefront.publishedBy', actor(req).name);
-    await a.save();
-    await audit(req, a, 'published', '', { priceInr: a.storefront.priceInr });
-    res.json({ success: true, message: 'Published to the buyer storefront' });
+
+    // Publishing and crediting the seller (locked until unlocked) happen together.
+    const settings = await getStoreSettings();
+    const commissionPercent = Number(settings.sellerCommissionPercent) || 0;
+    let credit = { amountPaise: 0, created: false };
+    await withTransaction(async (session) => {
+      const doc = await Artwork.findById(a._id).session(session);
+      if (doc.storefront?.published) throw Object.assign(new Error('Already on the storefront'), { status: 409 });
+      doc.set('storefront.published', true);
+      doc.set('storefront.publishedAt', new Date());
+      doc.set('storefront.publishedBy', actor(req).name);
+      credit = await lockCredit(session, doc, {
+        via: 'listing',
+        commissionPercent,
+        actorType: 'admin',
+        actorId: actor(req).id,
+        remarks: `Listed on the storefront: ${doc.title} (${commissionPercent}% commission)`,
+      });
+      await doc.save({ session });
+    });
+    await audit(req, a, 'published', '', { priceInr: a.storefront.priceInr, sellerCreditPaise: credit.amountPaise });
+    if (credit.created && credit.amountPaise > 0) {
+      await SellerNotification.notify(a.sellerId, {
+        kind: 'wallet',
+        title: 'Your artwork is live',
+        body: `"${a.title}" is now listed. ₹${(credit.amountPaise / 100).toLocaleString('en-IN')} is credited to your wallet as locked. Tap Unlock in your wallet to request release.`,
+      });
+    }
+    res.json({
+      success: true,
+      message: credit.created
+        ? `Published. ₹${(credit.amountPaise / 100).toLocaleString('en-IN')} locked in the seller's wallet.`
+        : 'Published to the buyer storefront',
+    });
   } catch (error) {
+    if (error.status) return fail(res, error.status, error.message);
     console.error('[products-publish]', error);
     fail(res, 500, 'Could not publish');
   }

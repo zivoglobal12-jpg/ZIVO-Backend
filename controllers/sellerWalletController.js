@@ -5,6 +5,9 @@ const ProductPhysicalReview = require('../models/ProductPhysicalReview');
 const WalletTransaction = require('../models/WalletTransaction');
 const WithdrawalRequest = require('../models/WithdrawalRequest');
 const SellerNotification = require('../models/SellerNotification');
+const PayoutAppeal = require('../models/PayoutAppeal');
+const { validateBankInput, sealBank } = require('../utils/bankDetails');
+const { newId } = require('../utils/walletService');
 const { getBalances } = require('../utils/walletService');
 const withdrawals = require('../utils/withdrawalService');
 const { publicBank, isConfigured: bankEncryptionReady, IFSC } = require('../utils/bankDetails');
@@ -88,7 +91,15 @@ exports.getWallet = async (req, res) => {
         .select('artworkId status amountPaise createdAt')
         .lean(),
     ]);
-    const inTransit = await DeliveryTask.find({ sellerId, status: 'picked_up' }).select('artworkSnapshot creditPaise pickedUpAt').lean();
+    // Every artwork whose credit is still locked, with its unlock appeal (if any).
+    const lockedArtworks = await Artwork.find({ sellerId, 'sellerCredit.status': 'locked' })
+      .select('title imageUrl sellerCredit acquisition storefront')
+      .sort({ 'sellerCredit.lockedAt': -1 })
+      .lean();
+    const appeals = await PayoutAppeal.find({ artworkId: { $in: lockedArtworks.map((a) => a._id) } })
+      .select('artworkId appealNumber status adminRemarks createdAt')
+      .lean();
+    const appealByArtwork = new Map(appeals.map((ap) => [String(ap.artworkId), ap]));
     const titles = await artworkTitles([...recent, ...pendingItems]);
     const lastBank = await WithdrawalRequest.findOne({ sellerId }).sort({ createdAt: -1 }).select('bank').lean();
 
@@ -110,22 +121,29 @@ exports.getWallet = async (req, res) => {
         canWithdraw: !openWithdrawal && balances.available >= limits.minPaise && bankEncryptionReady(),
         withdrawalsEnabled: bankEncryptionReady(),
         openWithdrawal: openWithdrawal ? serializeWithdrawal(openWithdrawal) : null,
-        lockedItems: [
-          ...inTransit.map((t) => ({
-            title: t.artworkSnapshot?.title || '',
-            amount: rupees(t.creditPaise || 0),
-            stage: 'in_transit',
-            label: 'Collected — on its way to inspection',
-            since: t.pickedUpAt,
-          })),
-          ...pendingItems.map((r) => ({
-            title: titles[String(r.artworkId)] || '',
-            amount: rupees(r.amountPaise),
-            stage: r.status,
-            label: r.status === 'under_inspection' ? 'Being inspected' : 'Waiting for inspection',
-            since: r.createdAt,
-          })),
-        ],
+        lockedItems: lockedArtworks.map((a) => {
+          const appeal = appealByArtwork.get(String(a._id));
+          const inspection = pendingItems.find((r) => String(r.artworkId) === String(a._id));
+          return {
+            artworkId: String(a._id),
+            title: a.title,
+            imageUrl: a.imageUrl,
+            amount: rupees(a.sellerCredit.amountPaise || 0),
+            stage: a.sellerCredit.lockedVia === 'listing' ? 'listed' : inspection ? inspection.status : 'in_transit',
+            label:
+              a.sellerCredit.lockedVia === 'listing'
+                ? 'Listed on Kalivo — locked until unlocked'
+                : inspection
+                  ? inspection.status === 'under_inspection' ? 'Being inspected' : 'Waiting for inspection'
+                  : 'Collected — on its way to inspection',
+            since: a.sellerCredit.lockedAt,
+            appeal: appeal
+              ? { appealNumber: appeal.appealNumber, status: appeal.status, adminRemarks: appeal.adminRemarks || '', createdAt: appeal.createdAt }
+              : null,
+            // An unlock can be requested when there is no appeal yet, or the last one was rejected / needs more info.
+            canAppeal: !appeal || ['rejected', 'info_requested'].includes(appeal.status),
+          };
+        }),
         lastBank: lastBank ? publicBank(lastBank.bank) : null,
         recent: recent.map((t) => serializeTxn(t, titles)),
       },
@@ -240,5 +258,93 @@ exports.markNotificationsRead = async (req, res) => {
     res.json({ success: true });
   } catch (error) {
     sendError(res, error, 'seller-notifications-read');
+  }
+};
+
+
+/* ── Unlock appeals: ask Kalivo to release a locked artwork credit ── */
+
+function serializeAppeal(ap, title) {
+  return {
+    id: String(ap._id),
+    appealNumber: ap.appealNumber,
+    artworkId: String(ap.artworkId),
+    artworkTitle: title || '',
+    amount: rupees(ap.amountPaise),
+    status: ap.status,
+    bank: publicBank(ap.bank),
+    notes: ap.sellerNotes,
+    adminRemarks: ap.adminRemarks,
+    createdAt: ap.createdAt,
+    decidedAt: ap.decidedAt,
+  };
+}
+
+/** POST /wallet/unlock-appeals { artworkId, accountHolder, accountNumber, confirmAccountNumber, ifsc, bankName, notes } */
+exports.createUnlockAppeal = async (req, res) => {
+  try {
+    const { artworkId } = req.body || {};
+    if (!mongoose.isValidObjectId(artworkId)) return res.status(400).json({ success: false, message: 'Choose the artwork to unlock' });
+    const artwork = await Artwork.findOne({ _id: artworkId, sellerId: req.seller._id }).select('title sellerCredit').lean();
+    if (!artwork) return res.status(404).json({ success: false, message: 'Artwork not found' });
+    if (artwork.sellerCredit?.status !== 'locked') {
+      return res.status(409).json({ success: false, message: 'There is no locked amount for this artwork' });
+    }
+
+    const notes = String(req.body.notes || '').trim();
+    if (notes.length < 5) return res.status(400).json({ success: false, message: 'Add a short note for the Kalivo team' });
+    const checked = validateBankInput(req.body);
+    if (checked.error) return res.status(400).json({ success: false, message: checked.error });
+    const bank = sealBank(checked.value);
+
+    const existing = await PayoutAppeal.findOne({ artworkId });
+    const entry = { to: 'pending', by: 'seller', name: req.seller.name, note: notes, at: new Date() };
+    let appeal;
+    if (existing) {
+      if (['pending', 'approved'].includes(existing.status)) {
+        return res.status(409).json({ success: false, message: `An unlock request for this artwork is already ${existing.status}` });
+      }
+      existing.status = 'pending';
+      existing.bank = bank;
+      existing.sellerNotes = notes;
+      existing.amountPaise = artwork.sellerCredit.amountPaise;
+      existing.history.push(entry);
+      appeal = await existing.save();
+    } else {
+      appeal = await PayoutAppeal.create({
+        appealNumber: newId('UA'),
+        sellerId: req.seller._id,
+        artworkId,
+        amountPaise: artwork.sellerCredit.amountPaise,
+        bank,
+        sellerNotes: notes,
+        history: [entry],
+      });
+    }
+    const amountText = '₹' + rupees(appeal.amountPaise).toLocaleString('en-IN');
+    await SellerNotification.notify(req.seller._id, {
+      kind: 'wallet',
+      title: 'Unlock request sent',
+      body: `We received your request ${appeal.appealNumber} to unlock ${amountText} for "${artwork.title}". You will be notified once Kalivo reviews it.`,
+    });
+    res.status(201).json({
+      success: true,
+      message: 'Your unlock request was submitted. You will be notified once the Kalivo team reviews it.',
+      data: serializeAppeal(appeal.toObject(), artwork.title),
+    });
+  } catch (error) {
+    if (error?.code === 11000) return res.status(409).json({ success: false, message: 'An unlock request for this artwork already exists' });
+    sendError(res, error, 'seller-unlock-appeal');
+  }
+};
+
+/** GET /wallet/unlock-appeals */
+exports.listUnlockAppeals = async (req, res) => {
+  try {
+    const rows = await PayoutAppeal.find({ sellerId: req.seller._id }).sort({ updatedAt: -1 }).limit(100).lean();
+    const titles = await artworkTitles(rows);
+    res.json({ success: true, data: rows.map((ap) => serializeAppeal(ap, titles[String(ap.artworkId)])) });
+  } catch (error) {
+    sendError(res, error, 'seller-unlock-appeals');
   }
 };

@@ -69,6 +69,28 @@ const artworkSchema = new mongoose.Schema({
     unpublishedAt: { type: Date },
     adminNotes: { type: String }
   },
+  // What the seller entered in the upload wizard, kept as sent: the live
+  // estimatedValue / minPrice fields are later overwritten by the reviewer.
+  sellerSubmission: {
+    askingPriceInr: { type: Number },
+    estimatedValueInr: { type: Number },
+    minPriceInr: { type: Number },
+    location: { type: String },
+    locationType: { type: String },
+    submittedAt: { type: Date }
+  },
+  // The reviewer's five-step report (authenticity, pricing, recommendation, offer).
+  reviewReport: { type: mongoose.Schema.Types.Mixed, default: undefined },
+  // The seller's wallet credit for this artwork (one per artwork, whichever path created it).
+  sellerCredit: {
+    status: { type: String, enum: ['locked', 'released', 'reversed'] },
+    amountPaise: { type: Number },
+    commissionPercent: { type: Number },
+    lockedVia: { type: String, enum: ['listing', 'pickup'] },
+    lockedAt: { type: Date },
+    releasedAt: { type: Date },
+    releasedVia: { type: String }
+  },
   // Seller ↔ reviewer price conversation, oldest first.
   negotiation: [{
     by: { type: String, enum: ['seller', 'reviewer', 'ai', 'system'] },

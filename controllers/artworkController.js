@@ -163,6 +163,14 @@ exports.uploadArtwork = async (req, res) => {
       status: 'pending_review',
       // Not on the buyer storefront until the admin buys, prices and publishes it.
       storefront: { published: false },
+      sellerSubmission: {
+        askingPriceInr: numericPrice,
+        estimatedValueInr: numericEstValue,
+        minPriceInr: numericMinPrice,
+        location: location || '',
+        locationType: locationType || 'live',
+        submittedAt: new Date()
+      },
       negotiation: [{ by: 'seller', action: 'listed', amount: numericPrice, note: 'Uploaded with this asking price' }]
     });
 

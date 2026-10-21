@@ -29,6 +29,8 @@ router.get('/wallet/withdrawals', protectSeller, wallet.listWithdrawals);
 router.post('/wallet/withdrawals', protectSeller, wallet.createWithdrawal);
 router.get('/wallet/withdrawals/:id', protectSeller, wallet.getWithdrawal);
 router.post('/wallet/withdrawals/:id/cancel', protectSeller, wallet.cancelWithdrawal);
+router.get('/wallet/unlock-appeals', protectSeller, wallet.listUnlockAppeals);
+router.post('/wallet/unlock-appeals', protectSeller, wallet.createUnlockAppeal);
 router.get('/notifications', protectSeller, wallet.listNotifications);
 router.post('/notifications/read', protectSeller, wallet.markNotificationsRead);
 router.get('/analytics', protectSeller, insights.getAnalytics);

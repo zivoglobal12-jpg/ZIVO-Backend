@@ -45,6 +45,18 @@ const withdrawalRequestSchema = new mongoose.Schema(
     /** The seller app's Idempotency-Key, so a double-tapped submit creates one request. */
     clientKey: { type: String, default: undefined },
     sellerRemarks: { type: String, default: '' },
+    /** Set when the admin pays through RazorpayX ("Pay"). */
+    payout: {
+      provider: { type: String },
+      payoutId: { type: String },
+      status: { type: String },
+      utr: { type: String },
+      mode: { type: String },
+      failureReason: { type: String },
+      initiatedAt: { type: Date },
+      initiatedBy: { type: String },
+      lastSyncedAt: { type: Date },
+    },
     adminRemarks: { type: String, default: '' },
     paymentReference: { type: String, default: '' },
     failureReason: { type: String, default: '' },
