@@ -10,6 +10,14 @@ const { withTransaction } = require('../utils/walletService');
 const { lockCredit } = require('../utils/sellerCredit');
 const SellerNotification = require('../models/SellerNotification');
 const PayoutAppeal = require('../models/PayoutAppeal');
+const cloudinary = require('cloudinary').v2;
+const detailing = require('../utils/productDetailing');
+
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+});
 
 /**
  * Admin → Products. Every artwork a reviewer has finished with lands here; the
@@ -224,6 +232,18 @@ exports.getProduct = async (req, res) => {
           submittedAt: a.sellerSubmission?.submittedAt ?? a.createdAt,
         },
         reviewReport: a.reviewReport || null,
+        // The seller's listing as they sent it (the public fields hold the detailing once live).
+        sellerOriginal: detailing.sellerView(a),
+        detailing: a.detailing
+          ? { ...a.detailing, missing: detailing.missing(a.detailing), complete: detailing.missing(a.detailing).length === 0 }
+          : null,
+        detailingRules: {
+          minGallery: detailing.MIN_GALLERY,
+          maxGallery: detailing.MAX_GALLERY,
+          minVideos: detailing.MIN_VIDEOS,
+          maxVideos: detailing.MAX_VIDEOS,
+          fields: detailing.TEXT_FIELDS.map(({ key, label, required, max, min }) => ({ key, label, required, max, min: min || 0 })),
+        },
         sellerCredit: a.sellerCredit?.status
           ? {
               status: a.sellerCredit.status,
@@ -351,6 +371,9 @@ exports.publish = async (req, res) => {
     if (!purchased(a)) return fail(res, 409, 'Purchase the artwork before publishing it');
     if (!(Number(a.storefront?.priceInr) > 0)) return fail(res, 400, 'Set the selling price before publishing');
     if (a.storefront?.published) return fail(res, 409, 'Already on the storefront');
+    const gaps = detailing.missing(a.detailing);
+    if (gaps.length) return fail(res, 400, `Finish the warehouse detailing first. Missing: ${gaps.join(', ')}`);
+    const sellerTitle = detailing.sellerView(a).title || a.title;
 
     // Publishing and crediting the seller (locked until unlocked) happen together.
     const settings = await getStoreSettings();
@@ -362,12 +385,14 @@ exports.publish = async (req, res) => {
       doc.set('storefront.published', true);
       doc.set('storefront.publishedAt', new Date());
       doc.set('storefront.publishedBy', actor(req).name);
+      // Buyers see only Kalivo's warehouse detailing, never the seller's own listing.
+      detailing.applyToPublic(doc);
       credit = await lockCredit(session, doc, {
         via: 'listing',
         commissionPercent,
         actorType: 'admin',
         actorId: actor(req).id,
-        remarks: `Listed on the storefront: ${doc.title} (${commissionPercent}% commission)`,
+        remarks: `Listed on the storefront: ${sellerTitle} (${commissionPercent}% commission)`,
       });
       await doc.save({ session });
     });
@@ -376,7 +401,7 @@ exports.publish = async (req, res) => {
       await SellerNotification.notify(a.sellerId, {
         kind: 'wallet',
         title: 'Your artwork is live',
-        body: `"${a.title}" is now listed. ₹${(credit.amountPaise / 100).toLocaleString('en-IN')} is credited to your wallet as locked. Tap Unlock in your wallet to request release.`,
+        body: `"${sellerTitle}" is now listed. ₹${(credit.amountPaise / 100).toLocaleString('en-IN')} is credited to your wallet as locked. Tap Unlock in your wallet to request release.`,
       });
     }
     res.json({
@@ -407,5 +432,62 @@ exports.unpublish = async (req, res) => {
   } catch (error) {
     console.error('[products-unpublish]', error);
     fail(res, 500, 'Could not unpublish');
+  }
+};
+
+/* ───────────────────────── Warehouse detailing ───────────────────────── */
+
+/**
+ * POST /:id/detailing/upload-signature
+ * The browser uploads photos and videos straight to Cloudinary (videos are too
+ * large to pass through the API), into this product's own folder.
+ */
+exports.detailingUploadSignature = async (req, res) => {
+  try {
+    const a = await load(req, res);
+    if (!a) return;
+    if (!process.env.CLOUDINARY_API_SECRET || !process.env.CLOUDINARY_CLOUD_NAME) return fail(res, 503, 'Cloudinary is not configured on the server');
+    const timestamp = Math.round(Date.now() / 1000);
+    const folder = `kalivo/products/${a._id}`;
+    const signature = cloudinary.utils.api_sign_request({ timestamp, folder }, process.env.CLOUDINARY_API_SECRET);
+    res.json({ success: true, data: { timestamp, signature, folder, cloudName: process.env.CLOUDINARY_CLOUD_NAME, apiKey: process.env.CLOUDINARY_API_KEY } });
+  } catch (error) {
+    console.error('[products-detailing-signature]', error);
+    fail(res, 500, 'Could not prepare the upload');
+  }
+};
+
+/**
+ * PUT /:id/detailing — save the warehouse shoot and listing copy.
+ * A draft may be incomplete. While the artwork is live, only a complete
+ * detailing is accepted and buyers see it straight away.
+ */
+exports.saveDetailing = async (req, res) => {
+  try {
+    const a = await load(req, res);
+    if (!a) return;
+    if (!['active', 'reserved'].includes(a.status)) return fail(res, 409, 'Detailing is added once the artwork has finished review');
+    const live = Boolean(a.storefront?.published);
+    if (live && a.status === 'reserved') return fail(res, 409, 'A buyer is checking out this artwork right now; edit the detailing after');
+
+    const { value, error } = detailing.normalize(req.body || {});
+    if (error) return fail(res, 400, error);
+    const gaps = detailing.missing(value);
+    if (live && gaps.length) return fail(res, 400, `This artwork is live, so every required field is needed. Missing: ${gaps.join(', ')}`);
+
+    const who = actor(req);
+    a.detailing = { ...value, updatedAt: new Date(), updatedBy: who.name, completedAt: gaps.length ? null : a.detailing?.completedAt || new Date() };
+    a.markModified('detailing');
+    if (live) detailing.applyToPublic(a);
+    await a.save();
+    await audit(req, a, 'detailing_saved', '', { complete: !gaps.length, live, photos: value.images.length + (value.heroImage ? 1 : 0), videos: value.videos.length });
+    res.json({
+      success: true,
+      message: live ? 'Saved. Buyers now see this detailing.' : gaps.length ? `Draft saved. Still needed: ${gaps.join(', ')}` : 'Detailing complete. Ready to publish.',
+      data: { missing: gaps },
+    });
+  } catch (error) {
+    console.error('[products-detailing]', error);
+    fail(res, 500, 'Could not save the detailing');
   }
 };

@@ -13,5 +13,7 @@ router.put('/:id/pricing', products.setPricing);
 router.post('/:id/purchase', products.purchase);
 router.post('/:id/publish', products.publish);
 router.post('/:id/unpublish', products.unpublish);
+router.post('/:id/detailing/upload-signature', products.detailingUploadSignature);
+router.put('/:id/detailing', products.saveDetailing);
 
 module.exports = router;

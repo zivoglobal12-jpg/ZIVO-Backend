@@ -81,6 +81,13 @@ const artworkSchema = new mongoose.Schema({
   },
   // The reviewer's five-step report (authenticity, pricing, recommendation, offer).
   reviewReport: { type: mongoose.Schema.Types.Mixed, default: undefined },
+  // Warehouse detailing: Kalivo's own photo/video shoot and listing copy.
+  // Buyers see only this; it is copied onto the public fields when published
+  // (utils/productDetailing). Shape is validated there.
+  detailing: { type: mongoose.Schema.Types.Mixed, default: undefined },
+  // The seller's own listing (title, photos, video …) saved before the public
+  // fields are replaced with the warehouse detailing.
+  sellerOriginal: { type: mongoose.Schema.Types.Mixed, default: undefined },
   // The seller's wallet credit for this artwork (one per artwork, whichever path created it).
   sellerCredit: {
     status: { type: String, enum: ['locked', 'released', 'reversed'] },
