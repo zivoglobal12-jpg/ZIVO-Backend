@@ -118,7 +118,7 @@ exports.getWallet = async (req, res) => {
           max: limits.maxPaise ? rupees(limits.maxPaise) : null,
           fee: rupees(limits.feePaise),
         },
-        canWithdraw: !openWithdrawal && balances.available >= limits.minPaise && bankEncryptionReady(),
+        canWithdraw: !openWithdrawal && balances.available > limits.feePaise && bankEncryptionReady(),
         withdrawalsEnabled: bankEncryptionReady(),
         openWithdrawal: openWithdrawal ? serializeWithdrawal(openWithdrawal) : null,
         lockedItems: lockedArtworks.map((a) => {

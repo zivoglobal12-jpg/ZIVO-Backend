@@ -30,7 +30,8 @@ function rupees(paise) {
 async function getLimits() {
   const settings = await getStoreSettings();
   return {
-    minPaise: rupeesToPaise(settings.minWithdrawalInr ?? 100) || 10000,
+    // No minimum: a seller may withdraw any amount of their available balance.
+    minPaise: 1,
     maxPaise: rupeesToPaise(settings.maxWithdrawalInr || 0) || 0,
     feePaise: rupeesToPaise(settings.withdrawalFeeInr || 0) || 0,
   };
@@ -47,7 +48,7 @@ function parseAmount(value) {
 async function createRequest(seller, body = {}, clientKey = '') {
   const amountPaise = parseAmount(body.amount);
   const { minPaise, maxPaise, feePaise } = await getLimits();
-  if (amountPaise < minPaise) throw fail(`The minimum withdrawal is ${rupees(minPaise)}`);
+  if (amountPaise < minPaise) throw fail('Enter an amount greater than zero');
   if (maxPaise && amountPaise > maxPaise) throw fail(`The maximum withdrawal is ${rupees(maxPaise)}`);
   if (feePaise >= amountPaise) throw fail(`The amount must be more than the ${rupees(feePaise)} fee`);
 
