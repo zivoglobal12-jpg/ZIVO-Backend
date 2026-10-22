@@ -15,8 +15,8 @@
  */
 const PAGES = [
   // Main
-  { id: 'dashboard', label: 'Dashboard', group: 'Main', tabs: ['dashboard'], api: ['/api/admin/artworks', '/api/admin/sellers', '/api/reviewer-auth/all'] },
-  { id: 'operations', label: 'Operations', group: 'Main', tabs: ['operations'], api: [] },
+  { id: 'dashboard', label: 'Dashboard', group: 'Main', tabs: ['dashboard'], api: ['/api/admin/insights/dashboard', '/api/admin/artworks', '/api/admin/sellers', '/api/reviewer-auth/all'] },
+  { id: 'operations', label: 'Operations', group: 'Main', tabs: ['operations'], api: ['/api/admin/insights/operations'] },
   { id: 'products', label: 'Products', group: 'Main', tabs: ['products'], api: ['/api/admin/products'] },
 
   // Seller
@@ -25,7 +25,7 @@ const PAGES = [
   { id: 'reviewers', label: 'Reviewers', group: 'Reviewer', tabs: ['reviewers', 'reviewer-details', 'assign-reviewer'], api: ['/api/reviewer-auth/all', '/api/admin/reviewers', '/api/admin/assignments-history', '/api/admin/artworks'] },
   { id: 'reviewer-appeals', label: 'Reviewer Appeals', group: 'Reviewer', tabs: ['reviewer-appeals'], api: ['/api/reviewer-auth/all', '/api/admin/reviewers'] },
 
-  { id: 'seller-exhibitions', label: 'Exhibitions', group: 'Seller', tabs: ['seller-exhibitions'], api: ['/api/admin/seller-ops'] },
+  { id: 'seller-exhibitions', label: 'Exhibitions', group: 'Seller', tabs: ['seller-exhibitions'], api: ['/api/admin/seller-ops', '/api/admin/insights/storefront'] },
   { id: 'delivery-management', label: 'Delivery (Pickups)', group: 'Seller', tabs: ['delivery-management'], api: ['/api/admin/delivery'] },
   { id: 'product-verification', label: 'Product Verification', group: 'Seller', tabs: ['product-verification'], api: ['/api/admin/product-verification'] },
   { id: 'withdrawal-requests', label: 'Withdrawal Requests', group: 'Seller', tabs: ['withdrawal-requests'], api: ['/api/admin/withdrawals'] },
@@ -35,9 +35,8 @@ const PAGES = [
   { id: 'artwork-table', label: 'Artwork Table', group: 'SellerReviewerConnect', tabs: ['artwork-table', 'artwork-details'], api: ['/api/admin/artworks', '/api/admin/assignments-history', '/api/reviewer-auth/all', '/api/metadata'] },
   { id: 'reviews-dashboard', label: 'Reviews', group: 'SellerReviewerConnect', tabs: ['reviews-dashboard', 'review-details'], api: ['/api/admin/artworks', '/api/reviewer-auth/all'] },
 
-  { id: 'pricing-dashboard', label: 'Pricing Engine', group: 'SellerReviewerConnect', tabs: ['pricing-dashboard', 'artwork-price-eval'], api: ['/api/admin/artworks'] },
-  { id: 'offers', label: 'Artwork Offers', group: 'SellerReviewerConnect', tabs: ['offers', 'create-offer', 'offer-details'], api: ['/api/admin/artworks'] },
-  { id: 'negotiation-center', label: 'Negotiations', group: 'SellerReviewerConnect', tabs: ['negotiation-center'], api: ['/api/admin/artworks'] },
+  { id: 'offers', label: 'Artwork Offers', group: 'SellerReviewerConnect', tabs: ['offers'], api: ['/api/admin/insights/counter-offers'] },
+  { id: 'negotiation-center', label: 'Negotiations', group: 'SellerReviewerConnect', tabs: ['negotiation-center'], api: ['/api/admin/insights/negotiations'] },
 
   // Buyer
   { id: 'buyer-dashboard', label: 'Buyer Dashboard', group: 'Buyer', tabs: ['buyer-dashboard'], api: ['/api/admin/buyer/dashboard'] },
@@ -60,11 +59,10 @@ const PAGES = [
 
   // Older screens (demo data, no backend yet)
   { id: 'purchases', label: 'Purchases', group: 'Acquisitions & Payments', tabs: ['purchases', 'purchase-details', 'purchase-approval'], api: [] },
-  { id: 'payments-dashboard', label: 'Payments', group: 'Acquisitions & Payments', tabs: ['payments-dashboard'], api: [] },
   { id: 'pickup-management', label: 'Logistics Pickups', group: 'Logistics & Vaults', tabs: ['pickup-management', 'pickup-details'], api: [] },
   { id: 'warehouse-dashboard', label: 'Warehouses', group: 'Logistics & Vaults', tabs: ['warehouse-dashboard', 'warehouse-list', 'warehouse-details'], api: [] },
   { id: 'inventory', label: 'Inventory (SKUs)', group: 'Logistics & Vaults', tabs: ['inventory', 'inventory-details'], api: [] },
-  { id: 'analytics', label: 'Analytics', group: 'Analytics & Reports', tabs: ['analytics', 'seller-analytics', 'reviewer-analytics'], api: [] },
+  { id: 'analytics', label: 'Analytics', group: 'Analytics & Reports', tabs: ['analytics'], api: ['/api/admin/insights/analytics'] },
   { id: 'reports', label: 'Tax & Escrow Reports', group: 'Analytics & Reports', tabs: ['reports'], api: ['/api/tax-documents/admin'] },
   { id: 'support-tickets', label: 'Support Desk', group: 'Support & Staff', tabs: ['support-tickets', 'ticket-details'], api: [] },
 
@@ -77,7 +75,7 @@ const PAGES = [
 const BY_ID = new Map(PAGES.map((p) => [p.id, p]));
 
 /** API areas every employee needs: their own profile, password and logout. */
-const COMMON_API = ['/api/auth/profile', '/api/auth/change-password', '/api/auth/logout'];
+const COMMON_API = ['/api/auth/profile', '/api/auth/change-password', '/api/auth/logout', '/api/auth/activity'];
 /** Screens every employee has. */
 const COMMON_TABS = ['profile'];
 

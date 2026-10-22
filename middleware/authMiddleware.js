@@ -12,6 +12,7 @@ const BUYER_ADMIN_AREAS = [
   '/api/site/admin',
   '/api/auth/profile',
   '/api/auth/change-password',
+  '/api/auth/activity',
 ];
 
 function withinArea(path, area) {

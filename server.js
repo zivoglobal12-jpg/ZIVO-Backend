@@ -52,6 +52,7 @@ app.use('/api/admin/sub-admins', subAdminRoutes);
 app.use('/api/admin/employees', employeeRoutes);
 app.use('/api/admin/products', productAdminRoutes);
 app.use('/api/admin/payout-appeals', payoutAppealRoutes);
+app.use('/api/admin/insights', require('./routes/adminInsightsRoutes'));
 app.use('/api/admin/seller-ops', sellerOpsAdminRoutes);
 app.use('/api/admin/delivery', deliveryRouter);
 app.use('/api/admin/product-verification', verificationRouter);

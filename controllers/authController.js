@@ -1,6 +1,9 @@
 const jwt = require('jsonwebtoken');
 const Admin = require('../models/Admin');
 const { accessFor } = require('./employeeController');
+const AuditLog = require('../models/AuditLog');
+const { storeImage } = require('../utils/cloudinary');
+const { serializeLog } = require('./adminInsightsController');
 
 const generateToken = (id) => {
   return jwt.sign({ id }, process.env.JWT_SECRET, {
@@ -82,6 +85,10 @@ const getAdminProfile = async (req, res) => {
           email: admin.email,
           role: admin.role,
           avatarUrl: admin.avatarUrl,
+          avatar: admin.avatarUrl,
+          mobile: admin.mobile || '',
+          createdAt: admin.createdAt,
+          lastLoginAt: admin.lastLoginAt,
           ...accessFor(admin),
         }
       });
@@ -134,4 +141,63 @@ const updateAdminPassword = async (req, res) => {
   }
 };
 
-module.exports = { authAdmin, getAdminProfile, logoutAdmin, updateAdminPassword };
+// @desc    Update own name, mobile and photo
+// @route   PUT /api/auth/profile
+// @access  Private
+const updateAdminProfile = async (req, res) => {
+  try {
+    const admin = await Admin.findById(req.admin._id);
+    if (!admin) return res.status(404).json({ success: false, message: 'Admin account not found' });
+    const { name, mobile, avatar } = req.body || {};
+    if (name !== undefined) {
+      const clean = String(name).trim().slice(0, 80);
+      if (clean.length < 2) return res.status(400).json({ success: false, message: 'Enter your name' });
+      admin.name = clean;
+    }
+    if (mobile !== undefined) {
+      const digits = String(mobile).replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+      if (digits && !/^[6-9]\d{9}$/.test(digits)) return res.status(400).json({ success: false, message: 'Enter a valid 10-digit Indian mobile number' });
+      admin.mobile = digits;
+    }
+    if (avatar) {
+      admin.avatarUrl = await storeImage(avatar, 'admin-avatars');
+    }
+    await admin.save();
+    res.json({
+      success: true,
+      message: 'Profile updated',
+      admin: {
+        id: admin._id,
+        name: admin.name,
+        email: admin.email,
+        role: admin.role,
+        avatarUrl: admin.avatarUrl,
+        avatar: admin.avatarUrl,
+        mobile: admin.mobile || '',
+        createdAt: admin.createdAt,
+        lastLoginAt: admin.lastLoginAt,
+        ...accessFor(admin),
+      },
+    });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
+    console.error('Error updating admin profile:', error);
+    res.status(500).json({ success: false, message: 'Could not update the profile' });
+  }
+};
+
+// @desc    The signed-in admin's own recent actions (from the audit log)
+// @route   GET /api/auth/activity
+// @access  Private
+const getMyActivity = async (req, res) => {
+  try {
+    const rows = await AuditLog.find({ actorType: 'admin', actorId: String(req.admin._id) }).sort({ createdAt: -1 }).limit(25).lean();
+    const total = await AuditLog.countDocuments({ actorType: 'admin', actorId: String(req.admin._id) });
+    res.json({ success: true, data: rows.map(serializeLog), total });
+  } catch (error) {
+    console.error('Error loading admin activity:', error);
+    res.status(500).json({ success: false, message: 'Could not load your activity' });
+  }
+};
+
+module.exports = { authAdmin, getAdminProfile, logoutAdmin, updateAdminPassword, updateAdminProfile, getMyActivity };
