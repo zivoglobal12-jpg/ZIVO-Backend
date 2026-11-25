@@ -1,5 +1,6 @@
 const Buyer = require('../models/Buyer');
 const jwt = require('jsonwebtoken');
+const { sendEmailCode, verifyEmailCode } = require('../utils/emailOtp');
 
 // Generate JWT
 const generateToken = (id) => {
@@ -24,40 +25,81 @@ function buyerIdentity(buyer) {
   };
 }
 
-// @desc    Register a new buyer
-// @route   POST /api/buyer-auth/register
+const SIGNUP_PURPOSE = 'buyer_signup';
+
+/**
+ * Validates a signup request and checks the email is free. Returns the cleaned
+ * fields, or sends the error response and returns null.
+ */
+async function readSignup(req, res) {
+  const name = String(req.body.name || '').trim();
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  const phone = String(req.body.phone || '').trim();
+
+  if (name.length < 2) {
+    res.status(400).json({ success: false, message: 'Please enter your full name' });
+    return null;
+  }
+  if (!EMAIL_PATTERN.test(email)) {
+    res.status(400).json({ success: false, message: 'Please enter a valid email address' });
+    return null;
+  }
+  if (password.length < 6) {
+    res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
+    return null;
+  }
+  if (phone && !/^[0-9+\-\s()]{6,20}$/.test(phone)) {
+    res.status(400).json({ success: false, message: 'Please enter a valid phone number' });
+    return null;
+  }
+
+  const existing = await Buyer.findOne({ email });
+  if (existing) {
+    if (existing.isBlocked) {
+      res.status(403).json({ success: false, message: 'This account is not permitted to register' });
+    } else {
+      res.status(400).json({ success: false, message: 'An account with this email already exists' });
+    }
+    return null;
+  }
+  return { name, email, password, phone };
+}
+
+// @desc    Email a 6-digit code that proves the buyer owns the signup email
+// @route   POST /api/buyer-auth/register/send-code  { name, email, password, phone? }
+exports.sendSignupCode = async (req, res) => {
+  try {
+    const fields = await readSignup(req, res);
+    if (!fields) return;
+    await sendEmailCode(fields.email, SIGNUP_PURPOSE, {
+      subject: 'Your HandiMade verification code',
+      heading: 'Verify your email',
+      line: `Hi ${fields.name}, use this code to finish creating your HandiMade account.`,
+    });
+    res.json({ success: true, message: 'We sent a 6-digit code to your email. It is valid for 10 minutes.' });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
+    console.error('Error sending buyer signup code:', error);
+    res.status(500).json({ success: false, message: 'Could not send the code. Please try again.' });
+  }
+};
+
+// @desc    Register a new buyer once the emailed code checks out
+// @route   POST /api/buyer-auth/register  { name, email, password, phone?, code }
 exports.registerBuyer = async (req, res) => {
   try {
-    const name = String(req.body.name || '').trim();
-    const email = String(req.body.email || '').trim().toLowerCase();
-    const password = String(req.body.password || '');
-    const phone = String(req.body.phone || '').trim();
+    const fields = await readSignup(req, res);
+    if (!fields) return;
 
-    if (name.length < 2) {
-      return res.status(400).json({ success: false, message: 'Please enter your full name' });
-    }
-    if (!EMAIL_PATTERN.test(email)) {
-      return res.status(400).json({ success: false, message: 'Please enter a valid email address' });
-    }
-    if (password.length < 6) {
-      return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
-    }
-    if (phone && !/^[0-9+\-\s()]{6,20}$/.test(phone)) {
-      return res.status(400).json({ success: false, message: 'Please enter a valid phone number' });
-    }
+    // Single use; throws (with .status) on a missing, wrong or expired code.
+    await verifyEmailCode(fields.email, SIGNUP_PURPOSE, String(req.body.code || '').trim());
 
-    const existing = await Buyer.findOne({ email });
-    if (existing) {
-      if (existing.isBlocked) {
-        return res.status(403).json({ success: false, message: 'This account is not permitted to register' });
-      }
-      return res.status(400).json({ success: false, message: 'An account with this email already exists' });
-    }
-
-    const buyer = await Buyer.create({ name, email, password, phone });
+    const buyer = await Buyer.create(fields);
 
     res.status(201).json({ success: true, data: buyerIdentity(buyer) });
   } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
     console.error('Error registering buyer:', error);
     if (error.code === 11000) {
       return res.status(409).json({ success: false, message: 'An account with this email already exists' });
@@ -112,7 +154,6 @@ exports.getBuyerProfile = async (req, res) => {
 
 /* ───────────────────────── Forgot password (email code) ───────────────────────── */
 
-const { sendEmailCode, verifyEmailCode } = require('../utils/emailOtp');
 
 const RESET_PURPOSE = 'buyer_password_reset';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -129,9 +170,9 @@ exports.forgotPassword = async (req, res) => {
     const buyer = await Buyer.findOne({ email }).select('name isBlocked');
     if (buyer && !buyer.isBlocked) {
       await sendEmailCode(email, RESET_PURPOSE, {
-        subject: 'Your Kalivo password reset code',
+        subject: 'Your HandiMade password reset code',
         heading: 'Reset your password',
-        line: `Hi ${buyer.name || 'there'}, use this code to choose a new password for your Kalivo account. If you did not ask for it, you can ignore this email.`,
+        line: `Hi ${buyer.name || 'there'}, use this code to choose a new password for your HandiMade account. If you did not ask for it, you can ignore this email.`,
       });
     }
     res.json({ success: true, message: 'If an account exists for this email, a 6-digit code is on its way. It is valid for 10 minutes.' });

@@ -1,8 +1,9 @@
 const express = require('express');
 const router = express.Router();
-const { registerBuyer, loginBuyer, getBuyerProfile, forgotPassword, resetPassword } = require('../controllers/buyerAuthController');
+const { registerBuyer, sendSignupCode, loginBuyer, getBuyerProfile, forgotPassword, resetPassword } = require('../controllers/buyerAuthController');
 const { protectBuyer } = require('../middleware/authMiddleware');
 
+router.post('/register/send-code', sendSignupCode);
 router.post('/register', registerBuyer);
 router.post('/login', loginBuyer);
 router.post('/forgot-password', forgotPassword);
